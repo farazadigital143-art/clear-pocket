@@ -22,6 +22,7 @@ import {
   Clock,
   Coins,
   CreditCard,
+  Crown,
   Database,
   ExternalLink,
   LayoutDashboard,
@@ -36,13 +37,14 @@ import {
   Sparkles,
   Target,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import {
   auth,
   db,
   handleFirestoreError,
   OperationType,
-  signInWithGoogle,
+  resetPasswordByEmail,
   signOutUser,
 } from './firebase';
 import {
@@ -77,6 +79,8 @@ import {
   type IncomeSourceRecord,
   type PaymentSource,
   type RecurringBillRecord,
+  type SubscriptionPlan,
+  type SubscriptionStatus,
   type TransactionRecord,
   type UserProfileRecord,
   type UserSettings,
@@ -86,6 +90,7 @@ import { Dashboard, type NavView } from './components/Dashboard';
 import { AssistantPanel } from './components/AssistantPanel';
 import { ExpenseModal } from './components/ExpenseModal';
 import { CustomizeModal } from './components/CustomizeModal';
+import { AuthModal, type AuthModalTab } from './components/AuthModal';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -94,12 +99,15 @@ export default function App() {
     message: string;
     externalUrl?: string;
   } | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<AuthModalTab>('signin');
 
   const [currencyMode, setCurrencyMode] = useState<CurrencyViewMode>('AED');
   const currency: Currency = currencyMode === 'INR' ? 'INR' : 'AED';
   const showAllCurrencies = currencyMode === 'ALL';
 
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS_BY_CURRENCY.AED);
+  const [currentProfile, setCurrentProfile] = useState<UserProfileRecord | null>(null);
   const [cloudTransactions, setCloudTransactions] = useState<TransactionRecord[]>([]);
   const [cloudIncomes, setCloudIncomes] = useState<IncomeSourceRecord[]>([]);
   const [cloudAssets, setCloudAssets] = useState<AssetHoldingRecord[]>([]);
@@ -131,6 +139,11 @@ export default function App() {
   function showToast(msg: string) {
     setToast(msg);
     window.setTimeout(() => setToast(''), 3500);
+  }
+
+  function openAuthModal(tab: AuthModalTab = 'signin') {
+    setAuthModalTab(tab);
+    setAuthModalOpen(true);
   }
 
   function handleChangeViewRoleMode(mode: 'admin' | 'user') {
@@ -169,6 +182,7 @@ export default function App() {
       setAuthReady(true);
 
       if (!currentUser) {
+        setCurrentProfile(null);
         setCloudTransactions([]);
         setCloudIncomes([]);
         setCloudAssets([]);
@@ -189,8 +203,13 @@ export default function App() {
           currentUser.email.toLowerCase() === ADMIN_EMAIL &&
           currentUser.emailVerified
       );
+      const detectedProvider: 'google' | 'password' = currentUser.providerData.some(
+        (p) => p.providerId === 'password'
+      )
+        ? 'password'
+        : 'google';
 
-      // Sync user profile record (create on first login; update metadata only on repeat login)
+      // Sync user profile record (create on first login with Free plan; update metadata on repeat login)
       void (async () => {
         const userRef = doc(db, 'users', currentUser.uid);
         try {
@@ -208,8 +227,14 @@ export default function App() {
               email: safeEmail,
               displayName: safeName,
               photoURL: safePhoto,
+              phone: '',
+              preferredCurrency: 'AED',
+              authProvider: detectedProvider,
               role: userIsAdmin ? 'admin' : 'user',
               status: 'active',
+              plan: 'free',
+              subscriptionStatus: 'active',
+              proWaitlist: false,
               createdAt: serverTimestamp(),
               lastLoginAt: serverTimestamp(),
             });
@@ -218,6 +243,7 @@ export default function App() {
               email: safeEmail,
               displayName: safeName,
               photoURL: safePhoto,
+              authProvider: detectedProvider,
               lastLoginAt: serverTimestamp(),
             });
           }
@@ -226,7 +252,39 @@ export default function App() {
         }
       })();
 
-      // 0. Bank Accounts
+      // 0a. Current User Profile & Subscription Listener
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'users', currentUser.uid),
+          (snap) => {
+            if (!snap.exists()) return;
+            const data = snap.data();
+            setCurrentProfile({
+              uid: String(data.uid || currentUser.uid),
+              email: String(data.email || currentUser.email || ''),
+              displayName: String(data.displayName || currentUser.displayName || 'User'),
+              photoURL: String(data.photoURL || ''),
+              phone: String(data.phone || ''),
+              preferredCurrency: data.preferredCurrency === 'INR' ? 'INR' : 'AED',
+              authProvider: data.authProvider === 'password' ? 'password' : 'google',
+              role: data.role === 'admin' ? 'admin' : 'user',
+              status: data.status === 'suspended' ? 'suspended' : 'active',
+              plan: (data.plan === 'pro' ? 'pro' : 'free') as SubscriptionPlan,
+              subscriptionStatus: (
+                data.subscriptionStatus === 'trial' || data.subscriptionStatus === 'canceled'
+                  ? data.subscriptionStatus
+                  : 'active'
+              ) as SubscriptionStatus,
+              proWaitlist: Boolean(data.proWaitlist),
+              createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
+              lastLoginAtMs: data.lastLoginAt?.toMillis ? data.lastLoginAt.toMillis() : Date.now(),
+            });
+          },
+          (err) => handleFirestoreError(err, OperationType.GET, `users/${currentUser.uid}`)
+        )
+      );
+
+      // 0b. Bank Accounts
       unsubs.push(
         onSnapshot(
           query(collection(db, 'banks'), where('ownerId', '==', currentUser.uid)),
@@ -250,7 +308,7 @@ export default function App() {
         )
       );
 
-      // 0b. Admin-only Users Directory
+      // 0c. Admin-only Users Directory
       if (userIsAdmin) {
         unsubs.push(
           onSnapshot(
@@ -265,12 +323,26 @@ export default function App() {
                       email: String(data.email || ''),
                       displayName: String(data.displayName || 'User'),
                       photoURL: String(data.photoURL || ''),
+                      phone: String(data.phone || ''),
+                      preferredCurrency: (data.preferredCurrency === 'INR' ? 'INR' : 'AED') as Currency,
+                      authProvider:
+                        data.authProvider === 'password'
+                          ? ('password' as const)
+                          : ('google' as const),
                       role: data.role === 'admin' ? ('admin' as const) : ('user' as const),
                       status: data.status === 'suspended' ? ('suspended' as const) : ('active' as const),
-                      lastLoginMs: data.lastLoginAt?.toMillis ? data.lastLoginAt.toMillis() : 0,
+                      plan: (data.plan === 'pro' ? 'pro' : 'free') as SubscriptionPlan,
+                      subscriptionStatus: (
+                        data.subscriptionStatus === 'trial' || data.subscriptionStatus === 'canceled'
+                          ? data.subscriptionStatus
+                          : 'active'
+                      ) as SubscriptionStatus,
+                      proWaitlist: Boolean(data.proWaitlist),
+                      createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : 0,
+                      lastLoginAtMs: data.lastLoginAt?.toMillis ? data.lastLoginAt.toMillis() : 0,
                     };
                   })
-                  .sort((a, b) => (b.lastLoginMs || 0) - (a.lastLoginMs || 0))
+                  .sort((a, b) => (b.lastLoginAtMs || 0) - (a.lastLoginAtMs || 0))
               );
             },
             (err) => handleFirestoreError(err, OperationType.LIST, 'users')
@@ -672,18 +744,94 @@ export default function App() {
 
   async function ensureSignedIn(): Promise<User | null> {
     if (auth.currentUser) return auth.currentUser;
-    const outcome = await signInWithGoogle();
-    if (outcome.user) {
-      setAuthNotice(null);
-      return outcome.user;
-    }
-    if (outcome.errorMessage) {
-      setAuthNotice({
-        message: outcome.errorMessage,
-        externalUrl: outcome.needsExternalBrowser ? outcome.standaloneUrl : undefined,
-      });
-    }
+    openAuthModal('signin');
     return null;
+  }
+
+  async function handleAuthSuccess(meta?: {
+    displayName?: string;
+    preferredCurrency?: Currency;
+    phone?: string;
+    authProvider: 'google' | 'password';
+  }) {
+    const activeUser = auth.currentUser;
+    setAuthNotice(null);
+    if (!activeUser) return;
+    if (meta?.preferredCurrency) {
+      setCurrencyMode(meta.preferredCurrency);
+    }
+    const userRef = doc(db, 'users', activeUser.uid);
+    try {
+      const snap = await getDoc(userRef);
+      const safeEmail = (activeUser.email || '').slice(0, 120);
+      const safeName = (
+        meta?.displayName ||
+        activeUser.displayName ||
+        activeUser.email?.split('@')[0] ||
+        'Clear Pocket User'
+      ).slice(0, 80);
+      const safePhoto = (activeUser.photoURL || '').slice(0, 500);
+      const safePhone = (meta?.phone || '').slice(0, 30);
+      const userIsAdmin = Boolean(
+        activeUser.email &&
+          activeUser.email.toLowerCase() === ADMIN_EMAIL &&
+          activeUser.emailVerified
+      );
+      if (!snap.exists()) {
+        await setDoc(userRef, {
+          uid: activeUser.uid,
+          email: safeEmail,
+          displayName: safeName,
+          photoURL: safePhoto,
+          phone: safePhone,
+          preferredCurrency: meta?.preferredCurrency || currency,
+          authProvider: meta?.authProvider || 'google',
+          role: userIsAdmin ? 'admin' : 'user',
+          status: 'active',
+          plan: 'free',
+          subscriptionStatus: 'active',
+          proWaitlist: false,
+          createdAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+        });
+      } else if (meta?.displayName || meta?.phone || meta?.preferredCurrency) {
+        await updateDoc(userRef, {
+          email: safeEmail,
+          displayName: safeName,
+          phone: safePhone,
+          preferredCurrency: meta?.preferredCurrency || currency,
+          authProvider: meta?.authProvider || 'google',
+          lastLoginAt: serverTimestamp(),
+        });
+      }
+      showToast(`Signed in as ${safeName} · Free Plan Active`);
+    } catch (err) {
+      console.warn('Could not save profile after sign-in:', err);
+    }
+  }
+
+  async function handleUpdateProfileDetails(updates: {
+    displayName: string;
+    phone: string;
+    preferredCurrency: Currency;
+    proWaitlist: boolean;
+  }) {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      await updateDoc(doc(db, 'users', activeUser.uid), {
+        email: (activeUser.email || '').slice(0, 120),
+        displayName: updates.displayName.trim().slice(0, 80),
+        phone: updates.phone.trim().slice(0, 30),
+        preferredCurrency: updates.preferredCurrency,
+        proWaitlist: Boolean(updates.proWaitlist),
+        lastLoginAt: serverTimestamp(),
+      });
+      setCurrencyMode(updates.preferredCurrency);
+      showToast('Account details & subscription preferences saved');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${activeUser.uid}`);
+    }
   }
 
   async function persistSettings(targetUser: User, next: UserSettings) {
@@ -1671,6 +1819,23 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveView('subscription')}
+              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                activeView === 'subscription'
+                  ? 'bg-[#EEF0FF] text-[#525CEB]'
+                  : 'text-slate-600 hover:bg-white hover:text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Crown className="h-4 w-4 text-emerald-600" />
+                <span>Subscription &amp; Plan</span>
+              </span>
+              <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                Free
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView('admin')}
               className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
                 activeView === 'admin'
@@ -1726,17 +1891,27 @@ export default function App() {
                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-white hover:text-rose-600"
               >
                 <LogOut className="h-4 w-4" />
-                <span>Logout</span>
+                <span>Sign Out</span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => ensureSignedIn()}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#525CEB] transition hover:bg-[#EEF0FF]"
-              >
-                <LogIn className="h-4 w-4" />
-                <span>Sign in with Google</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#525CEB] transition hover:bg-[#EEF0FF]"
+                >
+                  <LogIn className="h-4 w-4" />
+                  <span>Sign In</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signup')}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>Sign Up Free</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1765,7 +1940,7 @@ export default function App() {
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
-                  Hi, {firstName}
+                  Hi, {currentProfile?.displayName?.split(' ')[0] || firstName}
                 </h1>
                 <div
                   className="inline-flex rounded-xl border border-[#D8DDF8] bg-white p-0.5 shadow-2xs"
@@ -1797,6 +1972,15 @@ export default function App() {
                     Admin View
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('subscription')}
+                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                  title="View Subscription & Account Details"
+                >
+                  <Crown className="h-3 w-3" />
+                  Free Plan
+                </button>
               </div>
               <p className="text-xs text-slate-500">
                 Track AED &amp; INR income, banks, cards, bills, deadlines &amp; investments
@@ -1865,8 +2049,8 @@ export default function App() {
               {authReady && user ? (
                 <button
                   type="button"
-                  onClick={() => signOutUser()}
-                  title={`Signed in as ${user.displayName || user.email} (click to sign out)`}
+                  onClick={() => setActiveView('subscription')}
+                  title={`Signed in as ${currentProfile?.displayName || user.displayName || user.email} · Click for Account & Subscription`}
                   className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-[#D8DDF8] bg-[#EEF0FF] text-xs font-extrabold text-[#525CEB]"
                 >
                   {user.photoURL ? (
@@ -1877,18 +2061,30 @@ export default function App() {
                       referrerPolicy="no-referrer"
                     />
                   ) : (
-                    (user.displayName || user.email || 'U').charAt(0).toUpperCase()
+                    (currentProfile?.displayName || user.displayName || user.email || 'U')
+                      .charAt(0)
+                      .toUpperCase()
                   )}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => ensureSignedIn()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8DDF8] bg-white px-3 py-2 text-xs font-semibold text-[#525CEB] shadow-2xs hover:bg-[#EEF0FF]"
-                >
-                  <LogIn className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Sign in</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signin')}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#D8DDF8] bg-white px-3 py-2 text-xs font-semibold text-[#525CEB] shadow-2xs hover:bg-[#EEF0FF]"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signup')}
+                    className="hidden items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 sm:inline-flex"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>Sign Up Free</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1898,16 +2094,32 @@ export default function App() {
           <div className="border-b border-indigo-100 bg-[#EEF0FF]/70 px-4 py-2 sm:px-6">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs text-indigo-950">
               <span>
-                Exploring full <span className="font-bold">AED + INR</span> preview mode. Sign in
-                with Google for your Admin or User personal ledger.
+                Exploring <span className="font-bold">AED + INR</span> preview mode. All features are{' '}
+                <span className="font-bold text-emerald-700">100% Free</span> — sign in or create an account to save your personal ledger.
               </span>
-              <button
-                type="button"
-                onClick={() => ensureSignedIn()}
-                className="font-bold text-[#525CEB] underline underline-offset-2"
-              >
-                Sign in with Google
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="font-bold text-[#525CEB] underline underline-offset-2"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signup')}
+                  className="font-bold text-emerald-700 underline underline-offset-2"
+                >
+                  Sign Up Free
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('forgot')}
+                  className="font-semibold text-slate-600 underline underline-offset-2"
+                >
+                  Forgot Password?
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1997,14 +2209,19 @@ export default function App() {
               assetCategories={assetCategories}
               selectedCategory={selectedCategory}
               selectedPaymentSource={selectedPaymentSource}
+              currentProfile={currentProfile}
               currentUserEmail={user?.email || null}
               isAdmin={isAdmin}
               viewRoleMode={viewRoleMode}
               onChangeViewRoleMode={handleChangeViewRoleMode}
               allUsers={allUsers}
-              onSignIn={async () => {
-                await ensureSignedIn();
+              onOpenAuth={openAuthModal}
+              onSignOut={async () => {
+                await signOutUser();
+                showToast('Signed out');
               }}
+              onUpdateProfileDetails={handleUpdateProfileDetails}
+              onSendPasswordReset={resetPasswordByEmail}
               onToggleUserStatus={handleToggleUserStatus}
               onSelectCategory={setSelectedCategory}
               onSelectPaymentSource={setSelectedPaymentSource}
@@ -2133,22 +2350,32 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveView('admin')}
+            onClick={() => setActiveView('subscription')}
             className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl text-[10px] font-semibold ${
-              activeView === 'admin' ? 'bg-[#EEF0FF] text-[#525CEB]' : 'text-slate-500'
+              activeView === 'subscription' || activeView === 'admin'
+                ? 'bg-[#EEF0FF] text-[#525CEB]'
+                : 'text-slate-500'
             }`}
           >
-            {isAdmin ? (
-              <ShieldCheck className="mb-0.5 h-4 w-4" />
-            ) : (
-              <UserCheck className="mb-0.5 h-4 w-4" />
-            )}
-            {isAdmin ? 'Admin' : 'Account'}
+            <Crown className="mb-0.5 h-4 w-4" />
+            Plan
           </button>
         </div>
       </nav>
 
       {/* Modals */}
+      <AuthModal
+        key={`${authModalTab}-${authModalOpen ? 'open' : 'closed'}`}
+        isOpen={authModalOpen}
+        initialTab={authModalTab}
+        defaultCurrency={currency}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthSuccess={(meta) => {
+          void handleAuthSuccess(meta);
+        }}
+        onExternalBrowserNotice={(notice) => setAuthNotice(notice)}
+      />
+
       <ExpenseModal
         currency={currency}
         categories={expenseCategories}

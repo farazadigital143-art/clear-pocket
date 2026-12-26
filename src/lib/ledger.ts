@@ -189,13 +189,22 @@ export const BANK_ACCOUNT_TYPES: BankAccountType[] = [
   'Business',
 ];
 
+export type SubscriptionPlan = 'free' | 'pro';
+export type SubscriptionStatus = 'active' | 'trial' | 'canceled';
+
 export interface UserProfileRecord {
   uid: string;
   displayName: string;
   email: string;
   photoURL?: string;
+  phone?: string;
+  preferredCurrency?: Currency;
+  authProvider?: 'google' | 'password';
   role: UserRole;
   status: 'active' | 'suspended';
+  plan: SubscriptionPlan;
+  subscriptionStatus: SubscriptionStatus;
+  proWaitlist?: boolean;
   createdAtMs?: number;
   lastLoginAtMs?: number;
 }

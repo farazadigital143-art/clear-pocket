@@ -39,6 +39,7 @@ import {
 import { buildSampleCsv } from '../lib/csv';
 import { AssistantPanel } from './AssistantPanel';
 import { InvestmentSection } from './InvestmentSection';
+import { SubscriptionPanel } from './SubscriptionPanel';
 import {
   AdminPanel,
   BankAccountsPanel,
@@ -57,6 +58,7 @@ export type NavView =
   | 'bills'
   | 'payables'
   | 'goals'
+  | 'subscription'
   | 'admin'
   | 'nora';
 
@@ -79,12 +81,21 @@ interface DashboardProps {
   assetCategories: string[];
   selectedCategory: string | null;
   selectedPaymentSource: PaymentSource | null;
+  currentProfile: UserProfileRecord | null;
   currentUserEmail: string | null;
   isAdmin: boolean;
   viewRoleMode: 'admin' | 'user';
   onChangeViewRoleMode: (mode: 'admin' | 'user') => void;
   allUsers: UserProfileRecord[];
-  onSignIn: () => Promise<void>;
+  onOpenAuth: (tab: 'signin' | 'signup' | 'forgot') => void;
+  onSignOut: () => Promise<void>;
+  onUpdateProfileDetails: (updates: {
+    displayName: string;
+    phone: string;
+    preferredCurrency: Currency;
+    proWaitlist: boolean;
+  }) => Promise<void>;
+  onSendPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
   onToggleUserStatus: (profile: UserProfileRecord) => Promise<void>;
   onSelectCategory: (cat: string | null) => void;
   onSelectPaymentSource: (src: PaymentSource | null) => void;
@@ -232,12 +243,16 @@ export function Dashboard({
   assetCategories,
   selectedCategory,
   selectedPaymentSource,
+  currentProfile,
   currentUserEmail,
   isAdmin,
   viewRoleMode,
   onChangeViewRoleMode,
   allUsers,
-  onSignIn,
+  onOpenAuth,
+  onSignOut,
+  onUpdateProfileDetails,
+  onSendPasswordReset,
   onToggleUserStatus,
   onSelectCategory,
   onSelectPaymentSource,
@@ -1052,6 +1067,20 @@ export function Dashboard({
         </div>
       )}
 
+      {/* ==================== SUBSCRIPTION & ACCOUNT DETAILS ==================== */}
+      {activeView === 'subscription' && (
+        <SubscriptionPanel
+          currency={currency}
+          currentProfile={currentProfile}
+          currentUserEmail={currentUserEmail}
+          isAdmin={isAdmin}
+          onOpenAuth={onOpenAuth}
+          onSignOut={onSignOut}
+          onUpdateProfileDetails={onUpdateProfileDetails}
+          onSendPasswordReset={onSendPasswordReset}
+        />
+      )}
+
       {/* ==================== ADMIN & USER ACCOUNT ROLES (#4) ==================== */}
       {activeView === 'admin' && (
         <AdminPanel
@@ -1060,7 +1089,7 @@ export function Dashboard({
           viewRoleMode={viewRoleMode}
           onChangeViewRoleMode={onChangeViewRoleMode}
           users={allUsers}
-          onSignIn={onSignIn}
+          onSignIn={async () => onOpenAuth('signin')}
           onToggleUserStatus={onToggleUserStatus}
         />
       )}

@@ -2,15 +2,21 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Registered account profile for Admin and User role management (keyed by Firebase Auth UID).",
+      "description": "Registered account profile for Admin/User role management, subscription plan, and account details (keyed by Firebase Auth UID).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
-        "displayName": { "type": "string", "maxLength": 100 },
-        "email": { "type": "string", "maxLength": 320 },
-        "photoURL": { "type": "string", "maxLength": 512 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "preferredCurrency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "authProvider": { "type": "string", "pattern": "^(google|password)$" },
         "role": { "type": "string", "pattern": "^(admin|user)$" },
         "status": { "type": "string", "pattern": "^(active|suspended)$" },
+        "plan": { "type": "string", "pattern": "^(free|pro)$" },
+        "subscriptionStatus": { "type": "string", "pattern": "^(active|trial|canceled)$" },
+        "proWaitlist": { "type": "boolean" },
         "createdAt": { "type": "string" },
         "lastLoginAt": { "type": "string" }
       },
