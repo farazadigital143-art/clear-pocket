@@ -14,6 +14,7 @@ import {
 
 interface ExpenseModalProps {
   currency: Currency;
+  enabledCurrencies?: string[];
   categories: string[];
   cardSummaries: CardSummary[];
   bankSummaries: BankSummary[];
@@ -48,6 +49,7 @@ interface ExpenseModalProps {
 
 export function ExpenseModal({
   currency,
+  enabledCurrencies = ['AED', 'INR'],
   categories,
   cardSummaries,
   bankSummaries,
@@ -251,8 +253,11 @@ export function ExpenseModal({
                 onChange={(e) => setTxCurrency(e.target.value as Currency)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-[#525CEB]"
               >
-                <option value="AED">AED</option>
-                <option value="INR">INR ₹</option>
+                {Array.from(new Set([currency, ...enabledCurrencies])).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="col-span-2">

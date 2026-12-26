@@ -21,6 +21,7 @@ import {
 
 interface InvestmentSectionProps {
   currency: Currency;
+  enabledCurrencies?: string[];
   showAllCurrencies: boolean;
   assets: AssetHoldingRecord[];
   assetCategories: string[];
@@ -52,6 +53,7 @@ interface InvestmentSectionProps {
 
 export function InvestmentSection({
   currency,
+  enabledCurrencies = ['AED', 'INR'],
   showAllCurrencies,
   assets,
   assetCategories,
@@ -338,8 +340,11 @@ export function InvestmentSection({
               onChange={(e) => setAssetCurrency(e.target.value as Currency)}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-800 sm:col-span-2"
             >
-              <option value="AED">AED</option>
-              <option value="INR">INR ₹</option>
+              {Array.from(new Set([currency, ...enabledCurrencies])).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
             <input
               type="text"

@@ -1,5 +1,105 @@
-export type Currency = 'AED' | 'INR';
-export type CurrencyViewMode = 'AED' | 'INR' | 'ALL';
+export type Currency = string;
+export type CurrencyViewMode = string; // 3-letter currency code or 'ALL'
+
+export interface CurrencyCatalogItem {
+  code: string;
+  name: string;
+  symbol: string;
+  ratePerAed: number; // How many units equal 1 AED
+  sliderMin: number;
+  sliderMax: number;
+  sliderStep: number;
+}
+
+export const BUILT_IN_CURRENCIES: Record<string, CurrencyCatalogItem> = {
+  AED: { code: 'AED', name: 'UAE Dirham', symbol: 'AED', ratePerAed: 1, sliderMin: 500, sliderMax: 15000, sliderStep: 250 },
+  INR: { code: 'INR', name: 'Indian Rupee', symbol: '₹', ratePerAed: 23.0, sliderMin: 5000, sliderMax: 150000, sliderStep: 2500 },
+  USD: { code: 'USD', name: 'US Dollar', symbol: '$', ratePerAed: 0.2723, sliderMin: 200, sliderMax: 10000, sliderStep: 100 },
+  EUR: { code: 'EUR', name: 'Euro', symbol: '€', ratePerAed: 0.251, sliderMin: 200, sliderMax: 10000, sliderStep: 100 },
+  GBP: { code: 'GBP', name: 'British Pound', symbol: '£', ratePerAed: 0.215, sliderMin: 200, sliderMax: 8000, sliderStep: 100 },
+  SAR: { code: 'SAR', name: 'Saudi Riyal', symbol: 'SAR', ratePerAed: 1.02, sliderMin: 500, sliderMax: 15000, sliderStep: 250 },
+  QAR: { code: 'QAR', name: 'Qatari Riyal', symbol: 'QAR', ratePerAed: 0.99, sliderMin: 500, sliderMax: 15000, sliderStep: 250 },
+  KWD: { code: 'KWD', name: 'Kuwaiti Dinar', symbol: 'KWD', ratePerAed: 0.0835, sliderMin: 50, sliderMax: 2000, sliderStep: 25 },
+  OMR: { code: 'OMR', name: 'Omani Rial', symbol: 'OMR', ratePerAed: 0.1048, sliderMin: 50, sliderMax: 2500, sliderStep: 25 },
+  BHD: { code: 'BHD', name: 'Bahraini Dinar', symbol: 'BHD', ratePerAed: 0.1026, sliderMin: 50, sliderMax: 2500, sliderStep: 25 },
+  CAD: { code: 'CAD', name: 'Canadian Dollar', symbol: 'C$', ratePerAed: 0.38, sliderMin: 200, sliderMax: 10000, sliderStep: 100 },
+  AUD: { code: 'AUD', name: 'Australian Dollar', symbol: 'A$', ratePerAed: 0.42, sliderMin: 200, sliderMax: 10000, sliderStep: 100 },
+  SGD: { code: 'SGD', name: 'Singapore Dollar', symbol: 'S$', ratePerAed: 0.365, sliderMin: 200, sliderMax: 10000, sliderStep: 100 },
+  PKR: { code: 'PKR', name: 'Pakistani Rupee', symbol: 'Rs', ratePerAed: 76.0, sliderMin: 10000, sliderMax: 300000, sliderStep: 5000 },
+  PHP: { code: 'PHP', name: 'Philippine Peso', symbol: '₱', ratePerAed: 15.8, sliderMin: 3000, sliderMax: 100000, sliderStep: 1000 },
+};
+
+export const DEFAULT_ENABLED_CURRENCIES: string[] = ['AED', 'INR'];
+
+export function normalizeCurrencyCode(raw: string | undefined | null, fallback = 'AED'): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 3);
+  return cleaned.length === 3 ? cleaned : fallback;
+}
+
+export function detectRegionCurrency(): { code: string; regionLabel: string } {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const lang = (typeof navigator !== 'undefined' && navigator.language) || '';
+    if (/Asia\/Dubai|Asia\/Muscat/i.test(tz) || /-AE$/i.test(lang)) {
+      return { code: 'AED', regionLabel: 'UAE (AED)' };
+    }
+    if (/Asia\/Kolkata|Asia\/Calcutta/i.test(tz) || /-IN$/i.test(lang)) {
+      return { code: 'INR', regionLabel: 'India (INR)' };
+    }
+    if (/Asia\/Riyadh/i.test(tz) || /-SA$/i.test(lang)) {
+      return { code: 'SAR', regionLabel: 'Saudi Arabia (SAR)' };
+    }
+    if (/Asia\/Qatar/i.test(tz)) return { code: 'QAR', regionLabel: 'Qatar (QAR)' };
+    if (/Asia\/Kuwait/i.test(tz)) return { code: 'KWD', regionLabel: 'Kuwait (KWD)' };
+    if (/Asia\/Bahrain/i.test(tz)) return { code: 'BHD', regionLabel: 'Bahrain (BHD)' };
+    if (/Europe\/London/i.test(tz) || /-GB$/i.test(lang)) {
+      return { code: 'GBP', regionLabel: 'United Kingdom (GBP)' };
+    }
+    if (/^Europe\//i.test(tz)) return { code: 'EUR', regionLabel: 'Europe (EUR)' };
+    if (/^America\/(New_York|Chicago|Denver|Los_Angeles|Phoenix)/i.test(tz) || /-US$/i.test(lang)) {
+      return { code: 'USD', regionLabel: 'United States (USD)' };
+    }
+    if (/^America\/Toronto|^America\/Vancouver/i.test(tz) || /-CA$/i.test(lang)) {
+      return { code: 'CAD', regionLabel: 'Canada (CAD)' };
+    }
+    if (/^Australia\//i.test(tz)) return { code: 'AUD', regionLabel: 'Australia (AUD)' };
+    if (/Asia\/Singapore/i.test(tz)) return { code: 'SGD', regionLabel: 'Singapore (SGD)' };
+  } catch {
+    // Fallback to AED
+  }
+  return { code: 'AED', regionLabel: 'Default (AED)' };
+}
+
+export function getCurrencyMeta(
+  code: string,
+  customRates?: Record<string, number>
+): CurrencyCatalogItem & { label: string } {
+  const norm = normalizeCurrencyCode(code, 'AED');
+  const preset = BUILT_IN_CURRENCIES[norm];
+  const customRate = customRates && Number(customRates[norm]) > 0 ? Number(customRates[norm]) : undefined;
+  if (preset) {
+    return {
+      ...preset,
+      ratePerAed: customRate ?? preset.ratePerAed,
+      label: `${preset.code} · ${preset.name}`,
+    };
+  }
+  const rate = customRate ?? 1;
+  return {
+    code: norm,
+    name: norm,
+    symbol: norm,
+    ratePerAed: rate,
+    sliderMin: Math.max(10, Math.round(500 * rate)),
+    sliderMax: Math.max(1000, Math.round(15000 * rate)),
+    sliderStep: Math.max(5, Math.round(250 * rate)),
+    label: `${norm} · Custom Currency`,
+  };
+}
 
 export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
   'Housing',
@@ -285,6 +385,8 @@ export interface UserSettings {
   customExpenseCategories: string[];
   customIncomeCategories: string[];
   customAssetCategories: string[];
+  customCurrencies?: string[];
+  currencyRates?: Record<string, number>;
 }
 
 export interface AssistantMessageRecord {
@@ -322,6 +424,24 @@ export interface CardSummary {
   utilizationPct: number;
 }
 
+export interface CurrencyTotalsEntry {
+  code: string;
+  income: number;
+  spent: number;
+  assets: number;
+  banks: number;
+  cards: number;
+  receivables: number;
+  payables: number;
+  netWorth: number;
+}
+
+export interface ControlAlertItem {
+  severity: 'high' | 'medium' | 'good';
+  title: string;
+  detail: string;
+}
+
 export interface MultiCurrencyTotals {
   aedIncome: number;
   inrIncome: number;
@@ -335,6 +455,11 @@ export interface MultiCurrencyTotals {
   combinedIncomeInInr: number;
   combinedAssetsInAed: number;
   combinedAssetsInInr: number;
+  byCurrency: CurrencyTotalsEntry[];
+  combinedIncomeInActive: number;
+  combinedSpentInActive: number;
+  combinedAssetsInActive: number;
+  combinedNetWorthInActive: number;
 }
 
 export interface LedgerSummary {
@@ -346,6 +471,9 @@ export interface LedgerSummary {
   savingsTarget: number;
   projectedSurplus: number;
   savingsGap: number;
+  totalBankBalances: number;
+  totalCardBalances: number;
+  totalNetWorth: number;
   totalAssetsValue: number;
   goldAndSilverValue: number;
   totalGoldGrams: number;
@@ -357,11 +485,12 @@ export interface LedgerSummary {
   paymentSources: PaymentSourceBreakdown[];
   cardSummaries: CardSummary[];
   bankSummaries: BankSummary[];
+  controlAlerts: ControlAlertItem[];
   multiCurrency: MultiCurrencyTotals;
 }
 
 export const CURRENCY_META: Record<
-  Currency,
+  string,
   {
     code: Currency;
     label: string;
@@ -389,7 +518,7 @@ export const CURRENCY_META: Record<
   },
 };
 
-export const DEFAULT_SETTINGS_BY_CURRENCY: Record<Currency, UserSettings> = {
+export const DEFAULT_SETTINGS_BY_CURRENCY: Record<string, UserSettings> = {
   AED: {
     currency: 'AED',
     monthlyIncome: 18500,
@@ -407,6 +536,8 @@ export const DEFAULT_SETTINGS_BY_CURRENCY: Record<Currency, UserSettings> = {
     customExpenseCategories: [],
     customIncomeCategories: [],
     customAssetCategories: [],
+    customCurrencies: ['AED', 'INR'],
+    currencyRates: {},
   },
   INR: {
     currency: 'INR',
@@ -425,25 +556,69 @@ export const DEFAULT_SETTINGS_BY_CURRENCY: Record<Currency, UserSettings> = {
     customExpenseCategories: [],
     customIncomeCategories: [],
     customAssetCategories: [],
+    customCurrencies: ['AED', 'INR'],
+    currencyRates: {},
   },
 };
+
+export function getDefaultSettingsForCurrency(
+  code: string,
+  customRates?: Record<string, number>
+): UserSettings {
+  const norm = normalizeCurrencyCode(code, 'AED');
+  if (DEFAULT_SETTINGS_BY_CURRENCY[norm]) {
+    return {
+      ...DEFAULT_SETTINGS_BY_CURRENCY[norm],
+      budgets: { ...DEFAULT_SETTINGS_BY_CURRENCY[norm].budgets },
+      visibleFeatures: { ...DEFAULT_VISIBLE_FEATURES },
+    };
+  }
+  const meta = getCurrencyMeta(norm, customRates);
+  const scale = meta.ratePerAed > 0 ? meta.ratePerAed : 1;
+  const roundAmt = (aedVal: number) => Math.max(10, Math.round(aedVal * scale));
+  return {
+    currency: norm,
+    monthlyIncome: roundAmt(18500),
+    savingsTarget: roundAmt(4500),
+    fxAedToInr: 23.0,
+    budgets: {
+      Housing: roundAmt(6500),
+      Groceries: roundAmt(1800),
+      Dining: roundAmt(1400),
+      Transport: roundAmt(900),
+      Subscriptions: roundAmt(550),
+      Other: roundAmt(850),
+    },
+    visibleFeatures: { ...DEFAULT_VISIBLE_FEATURES },
+    customExpenseCategories: [],
+    customIncomeCategories: [],
+    customAssetCategories: [],
+    customCurrencies: Array.from(new Set(['AED', 'INR', norm])),
+    currencyRates: customRates ? { ...customRates } : {},
+  };
+}
 
 export function formatCurrency(amount: number, currency: Currency): string {
   const num = Number.isFinite(amount) ? amount : 0;
   const sign = num < 0 ? '-' : '';
   const abs = Math.abs(num);
-  if (currency === 'INR') {
+  const code = normalizeCurrencyCode(currency, 'AED');
+  if (code === 'INR') {
     const formatted = abs.toLocaleString('en-IN', {
       minimumFractionDigits: abs % 1 === 0 ? 0 : 2,
       maximumFractionDigits: 2,
     });
     return `${sign}₹${formatted}`;
   }
+  const meta = BUILT_IN_CURRENCIES[code];
   const formatted = abs.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  return `${sign}AED ${formatted}`;
+  if (meta && ['$', '€', '£', 'C$', 'A$', 'S$', '₱'].includes(meta.symbol)) {
+    return `${sign}${meta.symbol}${formatted}`;
+  }
+  return `${sign}${code} ${formatted}`;
 }
 
 export function getTodayIso(): string {
@@ -874,20 +1049,34 @@ export function getSampleTransactions(ownerId = 'preview'): TransactionRecord[] 
   ];
 }
 
-export const STARTER_PROMPTS_BY_CURRENCY: Record<Currency, string[]> = {
+export const STARTER_PROMPTS_BY_CURRENCY: Record<string, string[]> = {
   AED: [
+    'Where is all my money right now across banks, cards & investments?',
+    'Where am I overspending and how can I control it?',
+    'Build a plan to achieve my monthly savings goal & aims',
+    'How does the 50/30/20 rule & emergency fund apply to me?',
     'Spent 65 AED on credit card at Jones the Grocer today',
-    'Show my combined AED and INR income & asset totals',
-    'How much have I spent on each credit card and when is it due?',
-    'What is my Gold weight, hotel monthly profit share, and receivables?',
   ],
   INR: [
+    'Where is all my money right now across banks, cards & investments?',
+    'Where am I overspending and how can I control it?',
+    'Build a plan to achieve my monthly savings goal & aims',
+    'How much emergency fund should I keep and check my card due dates?',
     'Spent ₹480 on credit card at Swiggy today',
-    'Show my combined AED and INR income & asset totals',
-    'What is my monthly profit share from the hotel investment?',
-    'Summarize my open payables, receivables, and upcoming bills',
   ],
 };
+
+export function getStarterPromptsForCurrency(code: string): string[] {
+  const norm = normalizeCurrencyCode(code, 'AED');
+  if (STARTER_PROMPTS_BY_CURRENCY[norm]) return STARTER_PROMPTS_BY_CURRENCY[norm];
+  return [
+    `Where is all my money right now in ${norm} and across all currencies?`,
+    `Where am I overspending in ${norm} and how can I control it?`,
+    `Build a step-by-step plan to achieve my ${norm} savings goals`,
+    `How much emergency fund should I keep based on my ${norm} spending?`,
+    `Spent 50 ${norm} on groceries from bank today`,
+  ];
+}
 
 export function getDeadlineInfo(dueDate: string): {
   daysDiff: number | null;
@@ -979,52 +1168,154 @@ export function computeLedgerSummary(
   debts: DebtLedgerRecord[],
   banks: BankAccountRecord[] = []
 ): LedgerSummary {
-  const cur = settings.currency;
-  const fx = settings.fxAedToInr > 0 ? settings.fxAedToInr : 23.0;
+  const cur = normalizeCurrencyCode(settings.currency, 'AED');
+  const fxAedToInr = settings.fxAedToInr > 0 ? settings.fxAedToInr : 23.0;
+  const customRates: Record<string, number> = {
+    ...(settings.currencyRates || {}),
+    AED: 1,
+    INR: fxAedToInr,
+  };
 
-  // Multi-currency totals across BOTH AED and INR
-  const aedIncomeDirect = incomes
-    .filter((i) => i.currency === 'AED')
-    .reduce((s, i) => s + Number(i.amount || 0), 0);
-  const inrIncomeDirect = incomes
-    .filter((i) => i.currency === 'INR')
-    .reduce((s, i) => s + Number(i.amount || 0), 0);
+  const toAed = (amount: number, fromCode: string): number => {
+    const rate = getCurrencyMeta(fromCode, customRates).ratePerAed;
+    return rate > 0 ? amount / rate : amount;
+  };
+  const activeRatePerAed = getCurrencyMeta(cur, customRates).ratePerAed || 1;
+  const fromAedToActive = (aedVal: number): number => Math.round(aedVal * activeRatePerAed * 100) / 100;
+
+  // Gather every currency present across enabled list + data records
+  const allCodes = Array.from(
+    new Set<string>([
+      'AED',
+      'INR',
+      cur,
+      ...(settings.customCurrencies || []).map((c) => normalizeCurrencyCode(c, 'AED')),
+      ...transactions.map((t) => normalizeCurrencyCode(t.currency, 'AED')),
+      ...incomes.map((i) => normalizeCurrencyCode(i.currency, 'AED')),
+      ...assets.map((a) => normalizeCurrencyCode(a.currency, 'AED')),
+      ...banks.map((b) => normalizeCurrencyCode(b.currency, 'AED')),
+      ...cards.map((c) => normalizeCurrencyCode(c.currency, 'AED')),
+      ...debts.map((d) => normalizeCurrencyCode(d.currency, 'AED')),
+    ])
+  );
+
+  const byCurrency: CurrencyTotalsEntry[] = allCodes
+    .map((code) => {
+      const incDirect = incomes
+        .filter((i) => normalizeCurrencyCode(i.currency, 'AED') === code)
+        .reduce((s, i) => s + Number(i.amount || 0), 0);
+      const assetProfit = assets
+        .filter((a) => normalizeCurrencyCode(a.currency, 'AED') === code)
+        .reduce((s, a) => s + computeAssetMonthlyProfitShare(a).userShareProfit, 0);
+      const incTotal = Math.round((incDirect + Math.max(0, assetProfit)) * 100) / 100;
+
+      const cTx = transactions.filter((t) => normalizeCurrencyCode(t.currency, 'AED') === code);
+      const spent = Math.round(cTx.reduce((s, t) => s + Number(t.amount || 0), 0) * 100) / 100;
+
+      const assetsVal =
+        Math.round(
+          assets
+            .filter((a) => normalizeCurrencyCode(a.currency, 'AED') === code)
+            .reduce((s, a) => s + Number(a.value || 0), 0) * 100
+        ) / 100;
+
+      const banksVal =
+        Math.round(
+          banks
+            .filter((b) => normalizeCurrencyCode(b.currency, 'AED') === code)
+            .reduce((s, b) => {
+              const bankSpend = cTx
+                .filter(
+                  (t) =>
+                    (t.paymentSource === 'Bank' || t.paymentSource === 'Savings') &&
+                    (t.paymentAccountId === b.id || t.paymentAccountName === b.bankName)
+                )
+                .reduce((acc, t) => acc + Number(t.amount || 0), 0);
+              return s + (Number(b.openingBalance || 0) - bankSpend);
+            }, 0) * 100
+        ) / 100;
+
+      const cardsVal =
+        Math.round(
+          cards
+            .filter((c) => normalizeCurrencyCode(c.currency, 'AED') === code)
+            .reduce((s, c) => {
+              const cardSpend = cTx
+                .filter(
+                  (t) =>
+                    t.paymentSource === 'Credit Card' &&
+                    (t.paymentAccountId === c.id || t.paymentAccountName === c.name)
+                )
+                .reduce((acc, t) => acc + Number(t.amount || 0), 0);
+              return s + (Number(c.openingBalance || 0) + cardSpend);
+            }, 0) * 100
+        ) / 100;
+
+      const openDebts = debts.filter(
+        (d) => normalizeCurrencyCode(d.currency, 'AED') === code && d.status === 'open'
+      );
+      const recv =
+        Math.round(
+          openDebts
+            .filter((d) => d.kind === 'receivable')
+            .reduce((s, d) => s + Number(d.amount || 0), 0) * 100
+        ) / 100;
+      const pay =
+        Math.round(
+          openDebts
+            .filter((d) => d.kind === 'payable')
+            .reduce((s, d) => s + Number(d.amount || 0), 0) * 100
+        ) / 100;
+
+      const netWorth = Math.round((banksVal + assetsVal + recv - pay - cardsVal) * 100) / 100;
+      return {
+        code,
+        income: incTotal,
+        spent,
+        assets: assetsVal,
+        banks: banksVal,
+        cards: cardsVal,
+        receivables: recv,
+        payables: pay,
+        netWorth,
+      };
+    })
+    .filter(
+      (entry) =>
+        entry.code === cur ||
+        entry.income > 0 ||
+        entry.spent > 0 ||
+        entry.assets > 0 ||
+        entry.banks !== 0 ||
+        entry.cards > 0 ||
+        entry.receivables > 0 ||
+        entry.payables > 0
+    );
+
+  const aedEntry = byCurrency.find((e) => e.code === 'AED');
+  const inrEntry = byCurrency.find((e) => e.code === 'INR');
+  const aedIncome = aedEntry?.income || 0;
+  const inrIncome = inrEntry?.income || 0;
+  const aedSpent = aedEntry?.spent || 0;
+  const inrSpent = inrEntry?.spent || 0;
+  const aedAssets = aedEntry?.assets || 0;
+  const inrAssets = inrEntry?.assets || 0;
 
   const aedAssetMonthlyProfit = assets
-    .filter((a) => a.currency === 'AED')
+    .filter((a) => normalizeCurrencyCode(a.currency, 'AED') === 'AED')
     .reduce((s, a) => s + computeAssetMonthlyProfitShare(a).userShareProfit, 0);
   const inrAssetMonthlyProfit = assets
-    .filter((a) => a.currency === 'INR')
+    .filter((a) => normalizeCurrencyCode(a.currency, 'AED') === 'INR')
     .reduce((s, a) => s + computeAssetMonthlyProfitShare(a).userShareProfit, 0);
 
-  const aedIncome = Math.round((aedIncomeDirect + Math.max(0, aedAssetMonthlyProfit)) * 100) / 100;
-  const inrIncome = Math.round((inrIncomeDirect + Math.max(0, inrAssetMonthlyProfit)) * 100) / 100;
-
-  const aedSpent =
-    Math.round(
-      transactions
-        .filter((t) => t.currency === 'AED')
-        .reduce((s, t) => s + Number(t.amount || 0), 0) * 100
-    ) / 100;
-  const inrSpent =
-    Math.round(
-      transactions
-        .filter((t) => t.currency === 'INR')
-        .reduce((s, t) => s + Number(t.amount || 0), 0) * 100
-    ) / 100;
-
-  const aedAssets =
-    Math.round(
-      assets
-        .filter((a) => a.currency === 'AED')
-        .reduce((s, a) => s + Number(a.value || 0), 0) * 100
-    ) / 100;
-  const inrAssets =
-    Math.round(
-      assets
-        .filter((a) => a.currency === 'INR')
-        .reduce((s, a) => s + Number(a.value || 0), 0) * 100
-    ) / 100;
+  const combinedIncomeInAed =
+    Math.round(byCurrency.reduce((s, e) => s + toAed(e.income, e.code), 0) * 100) / 100;
+  const combinedSpentInAed =
+    Math.round(byCurrency.reduce((s, e) => s + toAed(e.spent, e.code), 0) * 100) / 100;
+  const combinedAssetsInAed =
+    Math.round(byCurrency.reduce((s, e) => s + toAed(e.assets, e.code), 0) * 100) / 100;
+  const combinedNetWorthInAed =
+    Math.round(byCurrency.reduce((s, e) => s + toAed(e.netWorth, e.code), 0) * 100) / 100;
 
   const multiCurrency: MultiCurrencyTotals = {
     aedIncome,
@@ -1035,22 +1326,30 @@ export function computeLedgerSummary(
     inrAssets,
     aedAssetMonthlyProfit,
     inrAssetMonthlyProfit,
-    combinedIncomeInAed: Math.round((aedIncome + inrIncome / fx) * 100) / 100,
-    combinedIncomeInInr: Math.round((inrIncome + aedIncome * fx) * 100) / 100,
-    combinedAssetsInAed: Math.round((aedAssets + inrAssets / fx) * 100) / 100,
-    combinedAssetsInInr: Math.round((inrAssets + aedAssets * fx) * 100) / 100,
+    combinedIncomeInAed,
+    combinedIncomeInInr: Math.round(combinedIncomeInAed * fxAedToInr * 100) / 100,
+    combinedAssetsInAed,
+    combinedAssetsInInr: Math.round(combinedAssetsInAed * fxAedToInr * 100) / 100,
+    byCurrency,
+    combinedIncomeInActive: fromAedToActive(combinedIncomeInAed),
+    combinedSpentInActive: fromAedToActive(combinedSpentInAed),
+    combinedAssetsInActive: fromAedToActive(combinedAssetsInAed),
+    combinedNetWorthInActive: fromAedToActive(combinedNetWorthInAed),
   };
 
   // Active-currency scoped calculations
-  const scopedTx = transactions.filter((t) => t.currency === cur);
-  const scopedIncomes = incomes.filter((i) => i.currency === cur);
-  const scopedAssets = assets.filter((a) => a.currency === cur);
-  const scopedCards = cards.filter((c) => c.currency === cur);
-  const scopedBanks = banks.filter((b) => b.currency === cur);
-  const scopedBills = bills.filter((b) => b.currency === cur && b.active);
-  const scopedDebts = debts.filter((d) => d.currency === cur && d.status === 'open');
+  const scopedTx = transactions.filter((t) => normalizeCurrencyCode(t.currency, 'AED') === cur);
+  const scopedIncomes = incomes.filter((i) => normalizeCurrencyCode(i.currency, 'AED') === cur);
+  const scopedAssets = assets.filter((a) => normalizeCurrencyCode(a.currency, 'AED') === cur);
+  const scopedCards = cards.filter((c) => normalizeCurrencyCode(c.currency, 'AED') === cur);
+  const scopedBanks = banks.filter((b) => normalizeCurrencyCode(b.currency, 'AED') === cur);
+  const scopedBills = bills.filter((b) => normalizeCurrencyCode(b.currency, 'AED') === cur && b.active);
+  const scopedDebts = debts.filter((d) => normalizeCurrencyCode(d.currency, 'AED') === cur && d.status === 'open');
 
-  const assetProfitShareIncome = cur === 'AED' ? aedAssetMonthlyProfit : inrAssetMonthlyProfit;
+  const assetProfitShareIncome = scopedAssets.reduce(
+    (s, a) => s + computeAssetMonthlyProfitShare(a).userShareProfit,
+    0
+  );
   const incomeFromSources = scopedIncomes.reduce((sum, i) => sum + Number(i.amount || 0), 0);
   const monthlyIncome =
     scopedIncomes.length > 0 || assetProfitShareIncome > 0
@@ -1164,6 +1463,62 @@ export function computeLedgerSummary(
     };
   });
 
+  const totalBankBalances =
+    Math.round(bankSummaries.reduce((s, b) => s + b.currentBalance, 0) * 100) / 100;
+  const totalCardBalances =
+    Math.round(cardSummaries.reduce((s, c) => s + c.totalUsed, 0) * 100) / 100;
+  const totalNetWorth =
+    Math.round(
+      (totalBankBalances +
+        totalAssetsValue +
+        totalReceivablesOpen -
+        totalPayablesOpen -
+        totalCardBalances) *
+        100
+    ) / 100;
+
+  // Smart Spend-Control Alerts ("How to Control")
+  const controlAlerts: ControlAlertItem[] = [];
+  const overCats = categories.filter((c) => c.status === 'over' && c.limit > 0);
+  if (overCats.length > 0) {
+    controlAlerts.push({
+      severity: 'high',
+      title: `${overCats[0].category} over budget`,
+      detail: `Spent ${formatCurrency(overCats[0].spent, cur)} vs ${formatCurrency(overCats[0].limit, cur)} limit.`,
+    });
+  }
+  const highCard = cardSummaries.find((c) => c.utilizationPct >= 65);
+  if (highCard) {
+    controlAlerts.push({
+      severity: 'high',
+      title: `High card usage on ${highCard.card.name}`,
+      detail: `${Math.round(highCard.utilizationPct)}% used · due day ${highCard.card.dueDay}. Keep below 30%.`,
+    });
+  }
+  const overdueDebts = scopedDebts.filter((d) => getDeadlineInfo(d.dueDate).urgency === 'overdue');
+  if (overdueDebts.length > 0) {
+    controlAlerts.push({
+      severity: 'high',
+      title: `${overdueDebts.length} overdue ${overdueDebts[0].kind === 'payable' ? 'payment' : 'collection'}`,
+      detail: `${overdueDebts[0].personName} (${formatCurrency(overdueDebts[0].amount, cur)})`,
+    });
+  }
+  if (savingsGap > 0) {
+    controlAlerts.push({
+      severity: 'medium',
+      title: `Trim ${formatCurrency(savingsGap, cur)} to hit goal`,
+      detail: `Pause discretionary Dining/Other spends to protect your ${formatCurrency(settings.savingsTarget, cur)} aim.`,
+    });
+  }
+  if (controlAlerts.length === 0) {
+    const spendPct = monthlyIncome > 0 ? Math.round((totalSpent / monthlyIncome) * 100) : 0;
+    controlAlerts.push({
+      severity: 'good',
+      title: 'Spending is under control',
+      detail: `Using ${spendPct}% of monthly income with ${formatCurrency(Math.max(0, projectedSurplus), cur)} surplus toward goals.`,
+    });
+  }
+
   const topDiscretionary = categories
     .filter((c) => c.category !== 'Housing' && c.spent > 0)
     .sort((a, b) => b.spent - a.spent)
@@ -1178,6 +1533,9 @@ export function computeLedgerSummary(
     savingsTarget: settings.savingsTarget,
     projectedSurplus: Math.round(projectedSurplus * 100) / 100,
     savingsGap: Math.round(savingsGap * 100) / 100,
+    totalBankBalances,
+    totalCardBalances,
+    totalNetWorth,
     totalAssetsValue: Math.round(totalAssetsValue * 100) / 100,
     goldAndSilverValue: Math.round(goldAndSilverValue * 100) / 100,
     totalGoldGrams: Math.round(totalGoldGrams * 100) / 100,
@@ -1189,6 +1547,7 @@ export function computeLedgerSummary(
     paymentSources,
     cardSummaries,
     bankSummaries,
+    controlAlerts,
     multiCurrency,
   };
 }

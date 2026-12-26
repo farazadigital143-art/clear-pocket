@@ -434,8 +434,30 @@ export function SubscriptionPanel({
                     onChange={(e) => setPreferredCurrency(e.target.value as Currency)}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:border-[#525CEB]"
                   >
-                    <option value="AED">AED (Dirham)</option>
-                    <option value="INR">INR (₹ Rupee)</option>
+                    {Array.from(
+                      new Set([
+                        preferredCurrency,
+                        'AED',
+                        'INR',
+                        'USD',
+                        'EUR',
+                        'GBP',
+                        'SAR',
+                        'QAR',
+                        'KWD',
+                        'OMR',
+                        'BHD',
+                        'CAD',
+                        'AUD',
+                        'SGD',
+                        'PKR',
+                        'PHP',
+                      ])
+                    ).map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

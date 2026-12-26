@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownToLine,
+  CheckCircle2,
   Coins,
   CreditCard,
   EyeOff,
@@ -9,6 +11,7 @@ import {
   PiggyBank,
   Plus,
   Receipt,
+  ShieldCheck,
   Sparkles,
   Tag,
   Target,
@@ -18,8 +21,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
-  CURRENCY_META,
   formatCurrency,
+  getCurrencyMeta,
   type AssetHoldingRecord,
   type AssistantMessageRecord,
   type BankAccountType,
@@ -65,6 +68,8 @@ export type NavView =
 interface DashboardProps {
   activeView: NavView;
   showAllCurrencies: boolean;
+  enabledCurrencies: string[];
+  onOpenAddCurrency: () => void;
   searchQuery: string;
   settings: UserSettings;
   summary: LedgerSummary;
@@ -227,6 +232,8 @@ function formatCompactAxis(val: number, currency: Currency): string {
 export function Dashboard({
   activeView,
   showAllCurrencies,
+  enabledCurrencies,
+  onOpenAddCurrency,
   searchQuery,
   settings,
   summary,
@@ -291,7 +298,7 @@ export function Dashboard({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const currency = settings.currency;
-  const meta = CURRENCY_META[currency];
+  const meta = getCurrencyMeta(currency, settings.currencyRates);
   const vf = settings.visibleFeatures;
   const mc = summary.multiCurrency;
 
@@ -406,9 +413,12 @@ export function Dashboard({
     (isDashboard && (vf.savingsSimulator || vf.csvImport || scopedTrackers.length > 0)) ||
     activeView === 'goals';
 
+  const topSpendCategory = sortedCategories[0];
+  const topPaymentMode = [...summary.paymentSources].sort((a, b) => b.spent - a.spent)[0];
+
   return (
     <div className="space-y-5">
-      {/* ==================== COMBINED AED + INR MULTI-CURRENCY SUMMARY STRIP (#11) ==================== */}
+      {/* ==================== MULTI-CURRENCY GLOBAL SNAPSHOT ==================== */}
       {isDashboard && (
         <section className="rounded-2xl border border-[#DCE1F9] bg-gradient-to-r from-[#EEF0FF] via-white to-[#F4EDFF] px-4 py-3 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -418,10 +428,10 @@ export function Dashboard({
               </div>
               <div>
                 <p className="text-xs font-extrabold text-slate-900">
-                  Combined AED + INR Snapshot
+                  Combined Multi-Currency Snapshot ({enabledCurrencies.join(' · ')})
                 </p>
                 <p className="text-[10px] text-slate-500">
-                  1 AED ≈ ₹{settings.fxAedToInr.toFixed(1)} · Includes operating investment profits
+                  All currencies converted to {currency} · Includes banks, assets &amp; operating profits
                 </p>
               </div>
             </div>
@@ -429,28 +439,226 @@ export function Dashboard({
             <div className="tabular-nums flex flex-wrap items-center gap-4 text-xs">
               <div>
                 <p className="text-[10px] font-semibold uppercase text-slate-400">
-                  Total Earned Income
+                  Combined Net Worth
                 </p>
-                <p className="font-extrabold text-emerald-700">
-                  {formatCurrency(mc.aedIncome, 'AED')} + {formatCurrency(mc.inrIncome, 'INR')}
-                  <span className="ml-1.5 text-[10px] font-semibold text-slate-500">
-                    (≈ {formatCurrency(currency === 'INR' ? mc.combinedIncomeInInr : mc.combinedIncomeInAed, currency)})
-                  </span>
+                <p className="font-extrabold text-[#434CD8]">
+                  ≈ {formatCurrency(mc.combinedNetWorthInActive, currency)}
                 </p>
               </div>
               <div className="hidden h-7 w-px bg-slate-200 sm:block" />
               <div>
                 <p className="text-[10px] font-semibold uppercase text-slate-400">
-                  Total Investments
+                  Combined Monthly Income
                 </p>
-                <p className="font-extrabold text-[#434CD8]">
-                  {formatCurrency(mc.aedAssets, 'AED')} + {formatCurrency(mc.inrAssets, 'INR')}
-                  <span className="ml-1.5 text-[10px] font-semibold text-slate-500">
-                    (≈ {formatCurrency(currency === 'INR' ? mc.combinedAssetsInInr : mc.combinedAssetsInAed, currency)})
-                  </span>
+                <p className="font-extrabold text-emerald-700">
+                  ≈ {formatCurrency(mc.combinedIncomeInActive, currency)}
                 </p>
               </div>
+              <div className="hidden h-7 w-px bg-slate-200 sm:block" />
+              <div>
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  Combined Investments
+                </p>
+                <p className="font-extrabold text-purple-700">
+                  ≈ {formatCurrency(mc.combinedAssetsInActive, currency)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenAddCurrency}
+                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#525CEB] ring-1 ring-indigo-200 hover:bg-[#EEF0FF]"
+              >
+                <Plus className="h-3 w-3" />
+                Add Currency
+              </button>
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* ==================== 4-PILLAR FINANCIAL CLARITY HUB ==================== */}
+      {isDashboard && (
+        <section className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
+          {/* Pillar 1: Where All Your Money Is */}
+          <div className="flex flex-col justify-between rounded-2xl border border-[#DCE1F9] bg-white p-4 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#434CD8]">
+                  <Wallet className="h-3.5 w-3.5" />
+                  1. Where Your Money Is
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateView('modes')}
+                  className="text-[10px] font-bold text-[#525CEB] hover:underline"
+                >
+                  Details
+                </button>
+              </div>
+              <p className="tabular-nums mt-2 text-lg font-black text-slate-900">
+                {formatCurrency(summary.totalNetWorth, currency)}{' '}
+                <span className="text-[10px] font-semibold text-slate-400">Net Worth</span>
+              </p>
+              <div className="tabular-nums mt-2 space-y-1 text-[11px] text-slate-600">
+                <div className="flex justify-between">
+                  <span>Banks ({summary.bankSummaries.length})</span>
+                  <span className="font-bold text-emerald-700">
+                    {formatCurrency(summary.totalBankBalances, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Assets &amp; Gold</span>
+                  <span className="font-bold text-purple-700">
+                    {formatCurrency(summary.totalAssetsValue, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Card Dues + Payables</span>
+                  <span className="font-bold text-rose-600">
+                    -{formatCurrency(summary.totalCardBalances + summary.totalPayablesOpen, currency)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Pillar 2: Where You Spend */}
+          <div className="flex flex-col justify-between rounded-2xl border border-[#F3E6EA] bg-white p-4 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-rose-600">
+                  <Receipt className="h-3.5 w-3.5" />
+                  2. Where You Spend
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigateView('expenses')}
+                  className="text-[10px] font-bold text-rose-600 hover:underline"
+                >
+                  All Spends
+                </button>
+              </div>
+              <p className="tabular-nums mt-2 text-lg font-black text-slate-900">
+                {formatCurrency(summary.totalSpent, currency)}{' '}
+                <span className="text-[10px] font-semibold text-slate-400">This Month</span>
+              </p>
+              <div className="tabular-nums mt-2 space-y-1 text-[11px] text-slate-600">
+                <div className="flex justify-between">
+                  <span>Top Category</span>
+                  <span className="font-bold text-slate-900">
+                    {topSpendCategory
+                      ? `${topSpendCategory.category} (${formatCurrency(topSpendCategory.spent, currency)})`
+                      : 'No spends yet'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Main Payment Mode</span>
+                  <span className="font-bold text-slate-800">
+                    {topPaymentMode && topPaymentMode.spent > 0
+                      ? `${topPaymentMode.source} (${Math.round(topPaymentMode.percentOfSpend)}%)`
+                      : '—'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Recurring Bills</span>
+                  <span className="font-bold text-amber-700">
+                    {formatCurrency(summary.totalMonthlyBills, currency)}/mo
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Pillar 3: How to Control It */}
+          <div className="flex flex-col justify-between rounded-2xl border border-amber-200/80 bg-white p-4 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-amber-700">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  3. How to Control
+                </span>
+              </div>
+              <div className="mt-2 space-y-1.5">
+                {summary.controlAlerts.slice(0, 2).map((alert, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-xl px-2.5 py-1.5 text-[11px] ${
+                      alert.severity === 'high'
+                        ? 'bg-rose-50 text-rose-800'
+                        : alert.severity === 'medium'
+                        ? 'bg-amber-50 text-amber-900'
+                        : 'bg-emerald-50 text-emerald-800'
+                    }`}
+                  >
+                    <p className="flex items-center gap-1 font-bold">
+                      {alert.severity === 'good' ? (
+                        <CheckCircle2 className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                      )}
+                      {alert.title}
+                    </p>
+                    <p className="mt-0.5 text-[10px] opacity-90">{alert.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onSendNoraMessage(
+                  `Where am I overspending in ${currency} and how can I control it step by step?`
+                )
+              }
+              className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-50 py-1.5 text-[11px] font-bold text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
+            >
+              <Sparkles className="h-3 w-3" />
+              Ask Nora How to Control
+            </button>
+          </div>
+
+          {/* Pillar 4: Aims & Goals to Achieve */}
+          <div className="flex flex-col justify-between rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-emerald-700">
+                  <Target className="h-3.5 w-3.5" />
+                  4. Aims &amp; Goals
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenCustomize}
+                  className="text-[10px] font-bold text-emerald-700 hover:underline"
+                >
+                  + Add Aim
+                </button>
+              </div>
+              <p className="tabular-nums mt-2 text-lg font-black text-slate-900">
+                {goalPct}%{' '}
+                <span className="text-[10px] font-semibold text-slate-400">
+                  of {formatCurrency(settings.savingsTarget, currency)} monthly aim
+                </span>
+              </p>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-emerald-100">
+                <div
+                  className="h-full rounded-full bg-emerald-600 transition-all"
+                  style={{ width: `${goalPct}%` }}
+                />
+              </div>
+              <p className="tabular-nums mt-1.5 text-[11px] text-slate-600">
+                {summary.savingsGap > 0
+                  ? `${formatCurrency(summary.savingsGap, currency)} left to reach monthly target · ${scopedTrackers.length} custom aims`
+                  : `On track to beat your aim by ${formatCurrency(Math.max(0, summary.projectedSurplus - settings.savingsTarget), currency)}!`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onAskNoraSavingsPlan}
+              className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-50 py-1.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+            >
+              <Sparkles className="h-3 w-3" />
+              Ask Nora Goal Plan
+            </button>
           </div>
         </section>
       )}
@@ -950,6 +1158,7 @@ export function Dashboard({
             <div className="lg:col-span-5">
               <BillsPanel
                 currency={currency}
+                enabledCurrencies={enabledCurrencies}
                 bills={bills}
                 compact
                 canHide
@@ -967,6 +1176,7 @@ export function Dashboard({
       {activeView === 'bills' && (
         <BillsPanel
           currency={currency}
+          enabledCurrencies={enabledCurrencies}
           bills={bills}
           onAddBill={onAddBill}
           onRecordBillPaid={onRecordBillPaid}
@@ -978,6 +1188,7 @@ export function Dashboard({
       {showIncomeSection && (
         <IncomeSourcesPanel
           currency={currency}
+          enabledCurrencies={enabledCurrencies}
           showAllCurrencies={showAllCurrencies}
           incomes={incomes}
           incomeCategories={incomeCategories}
@@ -1051,6 +1262,7 @@ export function Dashboard({
 
           <BankAccountsPanel
             currency={currency}
+            enabledCurrencies={enabledCurrencies}
             bankSummaries={summary.bankSummaries}
             onAddBank={onAddBank}
             onUpdateBank={onUpdateBank}
@@ -1059,6 +1271,7 @@ export function Dashboard({
 
           <CreditCardsPanel
             currency={currency}
+            enabledCurrencies={enabledCurrencies}
             cardSummaries={summary.cardSummaries}
             onAddCard={onAddCard}
             onUpdateCard={onUpdateCard}
@@ -1098,6 +1311,7 @@ export function Dashboard({
       {showPayablesSection && (
         <PayablesReceivablesPanel
           currency={currency}
+          enabledCurrencies={enabledCurrencies}
           debts={debts}
           totalReceivables={summary.totalReceivablesOpen}
           totalPayables={summary.totalPayablesOpen}
@@ -1113,6 +1327,7 @@ export function Dashboard({
       {showAssetsSection && (
         <InvestmentSection
           currency={currency}
+          enabledCurrencies={enabledCurrencies}
           showAllCurrencies={showAllCurrencies}
           assets={assets}
           assetCategories={assetCategories}

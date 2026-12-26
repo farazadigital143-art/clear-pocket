@@ -4,21 +4,22 @@ rules_version = '2';
 // - users/{userId}: uid (==userId), email (0..120), displayName (1..80), photoURL (0..500 opt),
 //   role (admin|user), status (active|suspended), createdAt (timestamp), lastLoginAt (timestamp)
 // - banks: ownerId, bankName (1..80), accountType (Current|Savings|Salary|Business),
-//   openingBalance (>=0), currency (AED|INR), createdAt (timestamp)
-// - transactions: ownerId, merchant (0..80 optional), amount (>0), currency (AED|INR), category (1..40),
+//   openingBalance (>=0), currency (3-letter ISO), createdAt (timestamp)
+// - transactions: ownerId, merchant (0..80 optional), amount (>0), currency (3-letter ISO), category (1..40),
 //   paymentSource (Bank|Cash|Credit Card|Savings|Loan), paymentAccountId (0..128 opt), paymentAccountName (0..80 opt),
 //   date (YYYY-MM-DD), note (0..200), source (manual|nora|csv|sample|bill), createdAt (timestamp)
-// - incomes: ownerId, name (1..80), incomeType (1..40), amount (>0), currency (AED|INR), createdAt (timestamp)
+// - incomes: ownerId, name (1..80), incomeType (1..40), amount (>0), currency (3-letter ISO), createdAt (timestamp)
 // - assets: ownerId, name (1..80), assetType (1..40), quantity (0..40), weightGrams (>=0 opt), karat (0..20 opt),
 //   value (>0), purchasePrice (>=0 opt), purchaseDate (0..10 opt), monthlyRevenue (>=0 opt), monthlyExpense (>=0 opt),
-//   shareRatio (0..100 opt), currency (AED|INR), note (0..200), createdAt (timestamp)
-// - cards: ownerId, name (1..80), creditLimit (>0), openingBalance (>=0), dueDay (int 1..31), currency (AED|INR), createdAt
-// - bills: ownerId, name (1..80), billType (1..40), amount (>0), currency (AED|INR), frequency, nextDueDate, paymentSource, active (bool), createdAt
-// - debts: ownerId, kind (receivable|payable), personName (1..80), amount (>0), currency (AED|INR), dueDate (0..10), status (open|settled), note (0..200), createdAt
-// - trackers: ownerId, title (1..60), currentAmount (>=0), targetAmount (>0), currency (AED|INR), createdAt
-// - settings/{userId}: ownerId (==userId), currency, monthlyIncome, savingsTarget, fxAedToInr (opt), budgets (map <=40),
+//   shareRatio (0..100 opt), currency (3-letter ISO), note (0..200), createdAt (timestamp)
+// - cards: ownerId, name (1..80), creditLimit (>0), openingBalance (>=0), dueDay (int 1..31), currency (3-letter ISO), createdAt
+// - bills: ownerId, name (1..80), billType (1..40), amount (>0), currency (3-letter ISO), frequency, nextDueDate, paymentSource, active (bool), createdAt
+// - debts: ownerId, kind (receivable|payable), personName (1..80), amount (>0), currency (3-letter ISO), dueDate (0..10), status (open|settled), note (0..200), createdAt
+// - trackers: ownerId, title (1..60), currentAmount (>=0), targetAmount (>0), currency (3-letter ISO), createdAt
+// - settings/{userId}: ownerId (==userId), currency (3-letter ISO), customCurrencies (list <=12 opt), currencyRates (map <=20 opt),
+//   monthlyIncome, savingsTarget, fxAedToInr (opt), budgets (map <=40),
 //   visibleFeatures (9-bool map opt), customExpenseCategories/customIncomeCategories/customAssetCategories (list <=30 opt), updatedAt
-// - messages: ownerId, role (user|assistant), content (1..2000), currency (AED|INR), actionTransactionId (opt), actionSummary (opt), createdAt
+// - messages: ownerId, role (user|assistant), content (1..2000), currency (3-letter ISO), actionTransactionId (opt), actionSummary (opt), createdAt
 //
 // Access Matrix:
 // - users/{userId} -> get: isOwner(userId) || isAdmin(); list: isAdmin() only (protects PII);
@@ -52,7 +53,7 @@ service cloud.firestore {
     }
 
     function isValidCurrency(val) {
-      return val is string && val in ['AED', 'INR'];
+      return val is string && val.size() == 3 && val.matches('^[A-Z]{3}$');
     }
 
     function isValidPaymentSource(val) {
@@ -214,9 +215,11 @@ service cloud.firestore {
 
     function isValidSettings(data) {
       return data.keys().hasAll(['ownerId', 'currency', 'monthlyIncome', 'savingsTarget', 'budgets', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'currency', 'monthlyIncome', 'savingsTarget', 'fxAedToInr', 'budgets', 'visibleFeatures', 'customExpenseCategories', 'customIncomeCategories', 'customAssetCategories', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'currency', 'customCurrencies', 'currencyRates', 'monthlyIncome', 'savingsTarget', 'fxAedToInr', 'budgets', 'visibleFeatures', 'customExpenseCategories', 'customIncomeCategories', 'customAssetCategories', 'updatedAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && isValidCurrency(data.currency)
+        && (!('customCurrencies' in data) || (data.customCurrencies is list && data.customCurrencies.size() <= 12))
+        && (!('currencyRates' in data) || (data.currencyRates is map && data.currencyRates.keys().size() <= 20))
         && data.monthlyIncome is number && data.monthlyIncome >= 0 && data.monthlyIncome <= 100000000
         && data.savingsTarget is number && data.savingsTarget >= 0 && data.savingsTarget <= 100000000
         && (!('fxAedToInr' in data) || (data.fxAedToInr is number && data.fxAedToInr > 0 && data.fxAedToInr <= 1000))

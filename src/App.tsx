@@ -53,10 +53,11 @@ import {
   DEFAULT_ASSET_CATEGORIES,
   DEFAULT_EXPENSE_CATEGORIES,
   DEFAULT_INCOME_CATEGORIES,
-  DEFAULT_SETTINGS_BY_CURRENCY,
   DEFAULT_VISIBLE_FEATURES,
+  detectRegionCurrency,
   formatCurrency,
   getDeadlineInfo,
+  getDefaultSettingsForCurrency,
   getSampleAssets,
   getSampleBanks,
   getSampleBills,
@@ -65,6 +66,7 @@ import {
   getSampleIncomes,
   getSampleTransactions,
   getTodayIso,
+  normalizeCurrencyCode,
   type AssetHoldingRecord,
   type AssistantMessageRecord,
   type BankAccountRecord,
@@ -92,6 +94,7 @@ import { ExpenseModal } from './components/ExpenseModal';
 import { CustomizeModal } from './components/CustomizeModal';
 import { AuthModal, type AuthModalTab } from './components/AuthModal';
 import { LandingAuthPage } from './components/LandingAuthPage';
+import { AddCurrencyModal } from './components/AddCurrencyModal';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -102,12 +105,18 @@ export default function App() {
   } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<AuthModalTab>('signin');
+  const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
 
-  const [currencyMode, setCurrencyMode] = useState<CurrencyViewMode>('AED');
-  const currency: Currency = currencyMode === 'INR' ? 'INR' : 'AED';
+  const initialRegionCur = useMemo(() => detectRegionCurrency().code, []);
+  const [currencyMode, setCurrencyMode] = useState<CurrencyViewMode>(initialRegionCur);
+  const [settings, setSettings] = useState<UserSettings>(() =>
+    getDefaultSettingsForCurrency(initialRegionCur)
+  );
   const showAllCurrencies = currencyMode === 'ALL';
-
-  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS_BY_CURRENCY.AED);
+  const currency: Currency =
+    currencyMode === 'ALL'
+      ? normalizeCurrencyCode(settings.currency, 'AED')
+      : normalizeCurrencyCode(currencyMode, 'AED');
   const [currentProfile, setCurrentProfile] = useState<UserProfileRecord | null>(null);
   const [cloudTransactions, setCloudTransactions] = useState<TransactionRecord[]>([]);
   const [cloudIncomes, setCloudIncomes] = useState<IncomeSourceRecord[]>([]);
@@ -229,7 +238,7 @@ export default function App() {
               displayName: safeName,
               photoURL: safePhoto,
               phone: '',
-              preferredCurrency: 'AED',
+              preferredCurrency: currency,
               authProvider: detectedProvider,
               role: userIsAdmin ? 'admin' : 'user',
               status: 'active',
@@ -266,7 +275,7 @@ export default function App() {
               displayName: String(data.displayName || currentUser.displayName || 'User'),
               photoURL: String(data.photoURL || ''),
               phone: String(data.phone || ''),
-              preferredCurrency: data.preferredCurrency === 'INR' ? 'INR' : 'AED',
+              preferredCurrency: normalizeCurrencyCode(data.preferredCurrency, 'AED'),
               authProvider: data.authProvider === 'password' ? 'password' : 'google',
               role: data.role === 'admin' ? 'admin' : 'user',
               status: data.status === 'suspended' ? 'suspended' : 'active',
@@ -299,7 +308,7 @@ export default function App() {
                   bankName: String(data.bankName || 'Bank Account'),
                   accountType: (data.accountType as BankAccountType) || 'Savings',
                   openingBalance: Number(data.openingBalance || 0),
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
               })
@@ -325,7 +334,7 @@ export default function App() {
                       displayName: String(data.displayName || 'User'),
                       photoURL: String(data.photoURL || ''),
                       phone: String(data.phone || ''),
-                      preferredCurrency: (data.preferredCurrency === 'INR' ? 'INR' : 'AED') as Currency,
+                      preferredCurrency: normalizeCurrencyCode(data.preferredCurrency, 'AED'),
                       authProvider:
                         data.authProvider === 'password'
                           ? ('password' as const)
@@ -366,7 +375,7 @@ export default function App() {
                   ownerId: String(data.ownerId || currentUser.uid),
                   merchant: String(data.merchant || ''),
                   amount: Number(data.amount || 0),
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   category: String(data.category || 'Other'),
                   paymentSource: (data.paymentSource as PaymentSource) || 'Bank',
                   paymentAccountId: data.paymentAccountId ? String(data.paymentAccountId) : undefined,
@@ -397,7 +406,7 @@ export default function App() {
                   name: String(data.name || 'Income'),
                   incomeType: String(data.incomeType || 'Salary'),
                   amount: Number(data.amount || 0),
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
               })
@@ -429,7 +438,7 @@ export default function App() {
                   monthlyRevenue: data.monthlyRevenue !== undefined ? Number(data.monthlyRevenue) : undefined,
                   monthlyExpense: data.monthlyExpense !== undefined ? Number(data.monthlyExpense) : undefined,
                   shareRatio: data.shareRatio !== undefined ? Number(data.shareRatio) : 100,
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   note: String(data.note || ''),
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
@@ -455,7 +464,7 @@ export default function App() {
                   creditLimit: Number(data.creditLimit || 0),
                   openingBalance: Number(data.openingBalance || 0),
                   dueDay: Number(data.dueDay || 15),
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
               })
@@ -479,7 +488,7 @@ export default function App() {
                   name: String(data.name || 'Bill'),
                   billType: String(data.billType || 'Subscription'),
                   amount: Number(data.amount || 0),
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   frequency: (data.frequency as BillFrequency) || 'Monthly',
                   nextDueDate: String(data.nextDueDate || getTodayIso()),
                   paymentSource: (data.paymentSource as PaymentSource) || 'Bank',
@@ -507,7 +516,7 @@ export default function App() {
                   kind: data.kind === 'payable' ? 'payable' : 'receivable',
                   personName: String(data.personName || 'Contact'),
                   amount: Number(data.amount || 0),
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   dueDate: String(data.dueDate || ''),
                   status: data.status === 'settled' ? 'settled' : 'open',
                   note: String(data.note || ''),
@@ -534,7 +543,7 @@ export default function App() {
                   title: String(data.title || 'Tracker'),
                   currentAmount: Number(data.currentAmount || 0),
                   targetAmount: Number(data.targetAmount || 1),
-                  currency: data.currency === 'INR' ? 'INR' : 'AED',
+                  currency: normalizeCurrencyCode(data.currency, 'AED'),
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
               })
@@ -551,8 +560,25 @@ export default function App() {
           (snap) => {
             if (snap.exists()) {
               const data = snap.data();
-              const activeCur: Currency = data.currency === 'INR' ? 'INR' : 'AED';
-              const fallback = DEFAULT_SETTINGS_BY_CURRENCY[activeCur];
+              const activeCur: Currency = normalizeCurrencyCode(data.currency, 'AED');
+              const rawRates: Record<string, number> =
+                data.currencyRates && typeof data.currencyRates === 'object'
+                  ? Object.fromEntries(
+                      Object.entries(data.currencyRates as Record<string, unknown>)
+                        .filter(([, v]) => Number.isFinite(Number(v)) && Number(v) > 0)
+                        .map(([k, v]) => [normalizeCurrencyCode(k, 'AED'), Number(v)])
+                    )
+                  : {};
+              const fallback = getDefaultSettingsForCurrency(activeCur, rawRates);
+              const parsedCustomCurrencies = Array.isArray(data.customCurrencies)
+                ? Array.from(
+                    new Set(
+                      data.customCurrencies.map((c: unknown) =>
+                        normalizeCurrencyCode(String(c || ''), 'AED')
+                      )
+                    )
+                  )
+                : ['AED', 'INR'];
               setSettings({
                 currency: activeCur,
                 monthlyIncome: Number(data.monthlyIncome ?? fallback.monthlyIncome),
@@ -572,6 +598,8 @@ export default function App() {
                 customAssetCategories: Array.isArray(data.customAssetCategories)
                   ? data.customAssetCategories.map(String)
                   : [],
+                customCurrencies: parsedCustomCurrencies,
+                currencyRates: rawRates,
               });
             }
           },
@@ -593,7 +621,7 @@ export default function App() {
                     ownerId: String(data.ownerId || currentUser.uid),
                     role: data.role === 'user' ? ('user' as const) : ('assistant' as const),
                     content: String(data.content || ''),
-                    currency: data.currency === 'INR' ? ('INR' as const) : ('AED' as const),
+                    currency: normalizeCurrencyCode(data.currency, 'AED'),
                     actionTransactionId: data.actionTransactionId
                       ? String(data.actionTransactionId)
                       : undefined,
@@ -696,33 +724,44 @@ export default function App() {
     [settings.customAssetCategories]
   );
 
-  // All card & bank summaries across BOTH currencies so ExpenseModal can switch AED/INR seamlessly
+  const enabledCurrencies = useMemo(
+    () =>
+      Array.from(
+        new Set<string>([
+          'AED',
+          'INR',
+          initialRegionCur,
+          currency,
+          ...(settings.customCurrencies || []).map((c) => normalizeCurrencyCode(c, 'AED')),
+        ])
+      ).slice(0, 12),
+    [initialRegionCur, currency, settings.customCurrencies]
+  );
+
+  // All card & bank summaries across ALL enabled currencies so ExpenseModal can switch seamlessly
   const { allCardSummaries, allBankSummaries } = useMemo(() => {
-    const aedSum = computeLedgerSummary(
-      activeTransactions,
-      { ...effectiveSettings, currency: 'AED' },
-      activeIncomes,
-      activeAssets,
-      activeCards,
-      activeBills,
-      activeDebts,
-      activeBanks
-    );
-    const inrSum = computeLedgerSummary(
-      activeTransactions,
-      { ...effectiveSettings, currency: 'INR' },
-      activeIncomes,
-      activeAssets,
-      activeCards,
-      activeBills,
-      activeDebts,
-      activeBanks
-    );
+    const cardsAcc = [];
+    const banksAcc = [];
+    for (const code of enabledCurrencies) {
+      const s = computeLedgerSummary(
+        activeTransactions,
+        { ...effectiveSettings, currency: code },
+        activeIncomes,
+        activeAssets,
+        activeCards,
+        activeBills,
+        activeDebts,
+        activeBanks
+      );
+      cardsAcc.push(...s.cardSummaries);
+      banksAcc.push(...s.bankSummaries);
+    }
     return {
-      allCardSummaries: [...aedSum.cardSummaries, ...inrSum.cardSummaries],
-      allBankSummaries: [...aedSum.bankSummaries, ...inrSum.bankSummaries],
+      allCardSummaries: cardsAcc,
+      allBankSummaries: banksAcc,
     };
   }, [
+    enabledCurrencies,
     activeTransactions,
     effectiveSettings,
     activeIncomes,
@@ -758,8 +797,9 @@ export default function App() {
     const activeUser = auth.currentUser;
     setAuthNotice(null);
     if (!activeUser) return;
+    const chosenCur = normalizeCurrencyCode(meta?.preferredCurrency, currency);
     if (meta?.preferredCurrency) {
-      setCurrencyMode(meta.preferredCurrency);
+      setCurrencyMode(chosenCur);
     }
     const userRef = doc(db, 'users', activeUser.uid);
     try {
@@ -785,7 +825,7 @@ export default function App() {
           displayName: safeName,
           photoURL: safePhoto,
           phone: safePhone,
-          preferredCurrency: meta?.preferredCurrency || currency,
+          preferredCurrency: chosenCur,
           authProvider: meta?.authProvider || 'google',
           role: userIsAdmin ? 'admin' : 'user',
           status: 'active',
@@ -800,7 +840,7 @@ export default function App() {
           email: safeEmail,
           displayName: safeName,
           phone: safePhone,
-          preferredCurrency: meta?.preferredCurrency || currency,
+          preferredCurrency: chosenCur,
           authProvider: meta?.authProvider || 'google',
           lastLoginAt: serverTimestamp(),
         });
@@ -819,16 +859,17 @@ export default function App() {
   }) {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
+    const normCur = normalizeCurrencyCode(updates.preferredCurrency, 'AED');
     try {
       await updateDoc(doc(db, 'users', activeUser.uid), {
         email: (activeUser.email || '').slice(0, 120),
         displayName: updates.displayName.trim().slice(0, 80),
         phone: updates.phone.trim().slice(0, 30),
-        preferredCurrency: updates.preferredCurrency,
+        preferredCurrency: normCur,
         proWaitlist: Boolean(updates.proWaitlist),
         lastLoginAt: serverTimestamp(),
       });
-      setCurrencyMode(updates.preferredCurrency);
+      await handleAddCurrency(normCur);
       showToast('Account details & subscription preferences saved');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${activeUser.uid}`);
@@ -837,12 +878,29 @@ export default function App() {
 
   async function persistSettings(targetUser: User, next: UserSettings) {
     const ref = doc(db, 'settings', targetUser.uid);
+    const cleanedRates: Record<string, number> = {};
+    if (next.currencyRates) {
+      for (const [k, v] of Object.entries(next.currencyRates).slice(0, 20)) {
+        const code = normalizeCurrencyCode(k, '');
+        if (code.length === 3 && Number.isFinite(Number(v)) && Number(v) > 0) {
+          cleanedRates[code] = Number(v);
+        }
+      }
+    }
+    const cleanedCurrencies = Array.from(
+      new Set([
+        'AED',
+        'INR',
+        normalizeCurrencyCode(next.currency, 'AED'),
+        ...(next.customCurrencies || []).map((c) => normalizeCurrencyCode(c, 'AED')),
+      ])
+    ).slice(0, 12);
     try {
       await setDoc(
         ref,
         {
           ownerId: targetUser.uid,
-          currency: next.currency,
+          currency: normalizeCurrencyCode(next.currency, 'AED'),
           monthlyIncome: next.monthlyIncome,
           savingsTarget: next.savingsTarget,
           fxAedToInr: next.fxAedToInr,
@@ -851,6 +909,8 @@ export default function App() {
           customExpenseCategories: next.customExpenseCategories.slice(0, 30),
           customIncomeCategories: next.customIncomeCategories.slice(0, 30),
           customAssetCategories: next.customAssetCategories.slice(0, 30),
+          customCurrencies: cleanedCurrencies,
+          currencyRates: cleanedRates,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -865,10 +925,11 @@ export default function App() {
     setSelectedCategory(null);
     setSelectedPaymentSource(null);
     if (nextMode !== 'ALL') {
-      const defaults = DEFAULT_SETTINGS_BY_CURRENCY[nextMode];
+      const code = normalizeCurrencyCode(nextMode, 'AED');
+      const defaults = getDefaultSettingsForCurrency(code, settings.currencyRates);
       const nextSettings: UserSettings = {
         ...settings,
-        currency: nextMode,
+        currency: code,
         savingsTarget: defaults.savingsTarget,
         budgets: { ...defaults.budgets },
       };
@@ -877,6 +938,32 @@ export default function App() {
         await persistSettings(auth.currentUser, nextSettings);
       }
     }
+  }
+
+  async function handleAddCurrency(rawCode: string, ratePerAed?: number) {
+    const code = normalizeCurrencyCode(rawCode, 'AED');
+    const nextCurrencies = Array.from(
+      new Set([...(settings.customCurrencies || ['AED', 'INR']), code])
+    ).slice(0, 12);
+    const nextRates = { ...(settings.currencyRates || {}) };
+    if (ratePerAed && Number.isFinite(ratePerAed) && ratePerAed > 0) {
+      nextRates[code] = ratePerAed;
+    }
+    const defaults = getDefaultSettingsForCurrency(code, nextRates);
+    const nextSettings: UserSettings = {
+      ...settings,
+      currency: code,
+      savingsTarget: defaults.savingsTarget,
+      budgets: { ...defaults.budgets },
+      customCurrencies: nextCurrencies,
+      currencyRates: nextRates,
+    };
+    setCurrencyMode(code);
+    setSettings(nextSettings);
+    if (auth.currentUser) {
+      await persistSettings(auth.currentUser, nextSettings);
+    }
+    showToast(`Active currency set to ${code}`);
   }
 
   async function handleToggleFeature(key: FeatureKey) {
@@ -1529,20 +1616,32 @@ export default function App() {
       setIsSendingNora(true);
       const snapshot = {
         currency,
+        enabledCurrencies,
         today: getTodayIso(),
         monthlyIncome: summary.monthlyIncome,
         totalSpent: summary.totalSpent,
         safeToSpend: summary.safeToSpend,
         savingsTarget: summary.savingsTarget,
+        totalBankBalances: summary.totalBankBalances,
+        totalCardBalances: summary.totalCardBalances,
+        totalNetWorth: summary.totalNetWorth,
         totalAssetsValue: summary.totalAssetsValue,
         goldAndSilverValue: summary.goldAndSilverValue,
         totalGoldGrams: summary.totalGoldGrams,
         totalReceivablesOpen: summary.totalReceivablesOpen,
         totalPayablesOpen: summary.totalPayablesOpen,
         totalMonthlyBills: summary.totalMonthlyBills,
+        controlAlerts: summary.controlAlerts,
         multiCurrency: summary.multiCurrency,
         categories: summary.categories,
         paymentSources: summary.paymentSources,
+        trackers: activeTrackers
+          .filter((t) => t.currency === currency)
+          .map((t) => ({
+            title: t.title,
+            currentAmount: t.currentAmount,
+            targetAmount: t.targetAmount,
+          })),
         cardSummaries: summary.cardSummaries.map((cs) => ({
           id: cs.card.id,
           name: cs.card.name,
@@ -2008,7 +2107,7 @@ export default function App() {
                 </button>
               </div>
               <p className="text-xs text-slate-500">
-                Track AED &amp; INR income, banks, cards, bills, deadlines &amp; investments
+                Know where your money is, where you spend, how to control &amp; reach your goals ({enabledCurrencies.join(' · ')})
               </p>
             </div>
 
@@ -2016,7 +2115,7 @@ export default function App() {
               <div className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-500 xl:flex">
                 <Clock className="h-3.5 w-3.5 text-slate-400" />
                 <span>
-                  {todayLabel} | {currencyMode === 'ALL' ? 'AED + INR' : currency}
+                  {todayLabel} | {currencyMode === 'ALL' ? `All (${enabledCurrencies.join('+')})` : currency}
                 </span>
               </div>
 
@@ -2031,26 +2130,46 @@ export default function App() {
                 <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               </div>
 
-              {/* AED / INR / ALL Toggle (#11) */}
+              {/* Dynamic Multi-Currency Switcher + Add Currency */}
               <div
-                className="inline-flex rounded-xl border border-[#E4E7F2] bg-white p-0.5 shadow-2xs"
+                className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-[#E4E7F2] bg-white p-0.5 shadow-2xs"
                 role="group"
                 aria-label="Currency selector"
               >
-                {(['AED', 'INR', 'ALL'] as CurrencyViewMode[]).map((mode) => (
+                {enabledCurrencies.map((code) => (
                   <button
-                    key={mode}
+                    key={code}
                     type="button"
-                    onClick={() => handleCurrencyModeSwitch(mode)}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      currencyMode === mode
+                    onClick={() => handleCurrencyModeSwitch(code)}
+                    className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                      currencyMode === code
                         ? 'bg-[#525CEB] text-white'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    {mode === 'INR' ? 'INR ₹' : mode === 'ALL' ? 'Both' : 'AED'}
+                    {code === 'INR' ? 'INR ₹' : code}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => handleCurrencyModeSwitch('ALL')}
+                  className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                    currencyMode === 'ALL'
+                      ? 'bg-[#525CEB] text-white'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCurrencyModalOpen(true)}
+                  title="Add Currency or Use Region Default"
+                  aria-label="Add Currency"
+                  className="inline-flex shrink-0 items-center justify-center rounded-lg px-2 py-1.5 text-xs font-bold text-[#525CEB] transition hover:bg-[#EEF0FF]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
               </div>
 
               <button
@@ -2218,6 +2337,8 @@ export default function App() {
             <Dashboard
               activeView={activeView}
               showAllCurrencies={showAllCurrencies}
+              enabledCurrencies={enabledCurrencies}
+              onOpenAddCurrency={() => setIsCurrencyModalOpen(true)}
               searchQuery={searchQuery}
               settings={effectiveSettings}
               summary={summary}
@@ -2278,7 +2399,10 @@ export default function App() {
               onOpenCustomize={() => setIsCustomizeOpen(true)}
               onUpdateSavingsTarget={handleUpdateSavingsTarget}
               onImportCsvText={handleImportCsvText}
-              onSendNoraMessage={handleSendNoraMessage}
+              onSendNoraMessage={async (prompt) => {
+                setIsNoraDrawerOpen(true);
+                await handleSendNoraMessage(prompt);
+              }}
               onAskNoraSavingsPlan={handleAskNoraSavingsPlan}
             />
           )}
@@ -2401,8 +2525,16 @@ export default function App() {
         onExternalBrowserNotice={(notice) => setAuthNotice(notice)}
       />
 
+      <AddCurrencyModal
+        isOpen={isCurrencyModalOpen}
+        enabledCurrencies={enabledCurrencies}
+        onClose={() => setIsCurrencyModalOpen(false)}
+        onAddCurrency={handleAddCurrency}
+      />
+
       <ExpenseModal
         currency={currency}
+        enabledCurrencies={enabledCurrencies}
         categories={expenseCategories}
         cardSummaries={allCardSummaries}
         bankSummaries={allBankSummaries}

@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  STARTER_PROMPTS_BY_CURRENCY,
+  getStarterPromptsForCurrency,
   type AssistantMessageRecord,
   type Currency,
 } from '../lib/ledger';
@@ -65,7 +65,7 @@ export function AssistantPanel({
     }
   }
 
-  const starterPrompts = STARTER_PROMPTS_BY_CURRENCY[currency];
+  const starterPrompts = getStarterPromptsForCurrency(currency);
 
   return (
     <aside

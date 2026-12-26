@@ -39,9 +39,23 @@ import {
   type UserProfileRecord,
 } from '../lib/ledger';
 
+function CurrencyOptions({ list, current }: { list?: string[]; current: string }) {
+  const codes = Array.from(new Set([current, ...(list && list.length ? list : ['AED', 'INR'])]));
+  return (
+    <>
+      {codes.map((c) => (
+        <option key={c} value={c}>
+          {c}
+        </option>
+      ))}
+    </>
+  );
+}
+
 /* ==================== 1. EDITABLE MULTIPLE INCOME SOURCES ==================== */
 interface IncomeSourcesPanelProps {
   currency: Currency;
+  enabledCurrencies?: string[];
   showAllCurrencies: boolean;
   incomes: IncomeSourceRecord[];
   incomeCategories: string[];
@@ -64,6 +78,7 @@ interface IncomeSourcesPanelProps {
 
 export function IncomeSourcesPanel({
   currency,
+  enabledCurrencies,
   showAllCurrencies,
   incomes,
   incomeCategories,
@@ -225,8 +240,7 @@ export function IncomeSourcesPanel({
               onChange={(e) => setIncCurrency(e.target.value as Currency)}
               className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold sm:col-span-2"
             >
-              <option value="AED">AED</option>
-              <option value="INR">INR ₹</option>
+              <CurrencyOptions list={enabledCurrencies} current={currency} />
             </select>
             <input
               type="text"
@@ -336,6 +350,7 @@ export function IncomeSourcesPanel({
 /* ==================== 2. MULTIPLE BANK ACCOUNTS MANAGER (#3) ==================== */
 interface BankAccountsPanelProps {
   currency: Currency;
+  enabledCurrencies?: string[];
   bankSummaries: BankSummary[];
   onAddBank: (data: {
     bankName: string;
@@ -357,6 +372,7 @@ interface BankAccountsPanelProps {
 
 export function BankAccountsPanel({
   currency,
+  enabledCurrencies,
   bankSummaries,
   onAddBank,
   onUpdateBank,
@@ -478,8 +494,7 @@ export function BankAccountsPanel({
                 onChange={(e) => setBankCurrency(e.target.value as Currency)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold"
               >
-                <option value="AED">AED</option>
-                <option value="INR">INR ₹</option>
+                <CurrencyOptions list={enabledCurrencies} current={currency} />
               </select>
             </div>
             <div className="sm:col-span-4">
@@ -608,6 +623,7 @@ export function BankAccountsPanel({
 /* ==================== 3. MULTIPLE CREDIT CARDS MANAGER (#3) ==================== */
 interface CreditCardsPanelProps {
   currency: Currency;
+  enabledCurrencies?: string[];
   cardSummaries: CardSummary[];
   onAddCard: (data: {
     name: string;
@@ -631,6 +647,7 @@ interface CreditCardsPanelProps {
 
 export function CreditCardsPanel({
   currency,
+  enabledCurrencies,
   cardSummaries,
   onAddCard,
   onUpdateCard,
@@ -759,8 +776,7 @@ export function CreditCardsPanel({
                 onChange={(e) => setCardCurrency(e.target.value as Currency)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold"
               >
-                <option value="AED">AED</option>
-                <option value="INR">INR ₹</option>
+                <CurrencyOptions list={enabledCurrencies} current={currency} />
               </select>
             </div>
 
@@ -930,6 +946,7 @@ export function CreditCardsPanel({
 /* ==================== 4. SUBSCRIPTIONS & PERIODICAL BILLS ==================== */
 interface BillsPanelProps {
   currency: Currency;
+  enabledCurrencies?: string[];
   bills: RecurringBillRecord[];
   compact?: boolean;
   canHide?: boolean;
@@ -949,6 +966,7 @@ interface BillsPanelProps {
 
 export function BillsPanel({
   currency,
+  enabledCurrencies,
   bills,
   compact = false,
   canHide = false,
@@ -1111,8 +1129,7 @@ export function BillsPanel({
               onChange={(e) => setBillCurrency(e.target.value as Currency)}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
             >
-              <option value="AED">AED</option>
-              <option value="INR">INR ₹</option>
+              <CurrencyOptions list={enabledCurrencies} current={currency} />
             </select>
           </div>
           <div className="flex justify-end gap-1.5">
@@ -1192,6 +1209,7 @@ export function BillsPanel({
 /* ==================== 5. ACCOUNTS PAYABLE & RECEIVABLES WITH DEADLINES + PENDING DAYS (#2) ==================== */
 interface PayablesReceivablesPanelProps {
   currency: Currency;
+  enabledCurrencies?: string[];
   debts: DebtLedgerRecord[];
   totalReceivables: number;
   totalPayables: number;
@@ -1211,6 +1229,7 @@ interface PayablesReceivablesPanelProps {
 
 export function PayablesReceivablesPanel({
   currency,
+  enabledCurrencies,
   debts,
   totalReceivables,
   totalPayables,
@@ -1386,8 +1405,7 @@ export function PayablesReceivablesPanel({
                 onChange={(e) => setDebtCurrency(e.target.value as Currency)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold"
               >
-                <option value="AED">AED</option>
-                <option value="INR">INR ₹</option>
+                <CurrencyOptions list={enabledCurrencies} current={currency} />
               </select>
             </div>
             <div className="sm:col-span-3">
@@ -1773,6 +1791,10 @@ export function AdminPanel({
               ))}
             </div>
           )}
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600">
+            <span className="font-bold text-slate-800">Data Privacy &amp; Governance:</span>{' '}
+            All user data is encrypted in transit and at rest. In-app Admin View manages registered account profiles and active/suspended status, while every user&apos;s personal ledger (banks, cards, expenses, investments, and Nora chats) stays strictly private to their own account.
+          </div>
         </div>
       ) : (
         <div className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
@@ -1781,7 +1803,7 @@ export function AdminPanel({
             <h3 className="text-sm font-bold text-slate-900">User View Active</h3>
           </div>
           <p className="mt-1.5 text-xs text-slate-600">
-            You are viewing Clear Pocket as a standard user. Admin directory and account management controls are hidden, and all Dashboard screens show your private personal finance workspace (AED &amp; INR income, expenses, multiple banks &amp; credit cards, deadlines, investments, and Nora AI).
+            You are viewing Clear Pocket as a standard user. Admin directory and account management controls are hidden, and all Dashboard screens show your private multi-currency personal finance workspace (banks, credit cards, expenses, bills, deadlines, investments, goals, and Nora AI).
           </p>
         </div>
       )}
