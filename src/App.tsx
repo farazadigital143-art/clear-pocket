@@ -91,6 +91,7 @@ import { AssistantPanel } from './components/AssistantPanel';
 import { ExpenseModal } from './components/ExpenseModal';
 import { CustomizeModal } from './components/CustomizeModal';
 import { AuthModal, type AuthModalTab } from './components/AuthModal';
+import { LandingAuthPage } from './components/LandingAuthPage';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -1756,6 +1757,30 @@ export default function App() {
     setIsNoraDrawerOpen(true);
   }
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F3F4F9] px-4 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#525CEB] to-[#6C63FF] text-white shadow-md">
+          <span className="text-base font-black tracking-tighter">CP</span>
+        </div>
+        <p className="mt-3 text-sm font-bold text-slate-800">Loading Clear Pocket...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LandingAuthPage
+        defaultCurrency={currency}
+        authNotice={authNotice}
+        onAuthSuccess={(meta) => {
+          void handleAuthSuccess(meta);
+        }}
+        onExternalBrowserNotice={(notice) => setAuthNotice(notice)}
+      />
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-[#F3F4F9] text-slate-900">
       {/* ==================== FIXED LEFT SIDEBAR ==================== */}
@@ -2266,7 +2291,7 @@ export default function App() {
           type="button"
           onClick={openNoraAssistant}
           aria-label="Open Nora AI Assistant"
-          className="group fixed bottom-20 right-4 z-40 flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#525CEB] to-[#6C63FF] py-2.5 pl-3 pr-4 text-white shadow-[0_10px_28px_rgba(82,92,235,0.42)] ring-2 ring-white transition hover:scale-105 hover:shadow-[0_12px_32px_rgba(82,92,235,0.55)] lg:bottom-6 lg:right-6"
+          className="group fixed bottom-20 right-4 z-40 flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#525CEB] to-[#6C63FF] py-2.5 pl-3 pr-4 text-white shadow-[0_10px_28px_rgba(82,92,235,0.42)] ring-2 ring-white transition hover:scale-105 hover:shadow-[0_12px_32px_rgba(82,92,235,0.55)] lg:bottom-16 lg:right-6"
         >
           <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/20">
             <Bot className="h-5 w-5 text-white" />
