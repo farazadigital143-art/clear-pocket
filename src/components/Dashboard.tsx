@@ -81,6 +81,8 @@ interface DashboardProps {
   selectedPaymentSource: PaymentSource | null;
   currentUserEmail: string | null;
   isAdmin: boolean;
+  viewRoleMode: 'admin' | 'user';
+  onChangeViewRoleMode: (mode: 'admin' | 'user') => void;
   allUsers: UserProfileRecord[];
   onSignIn: () => Promise<void>;
   onToggleUserStatus: (profile: UserProfileRecord) => Promise<void>;
@@ -128,6 +130,15 @@ interface DashboardProps {
     openingBalance: number;
     currency: Currency;
   }) => Promise<string | null>;
+  onUpdateBank: (
+    id: string,
+    updates: {
+      bankName: string;
+      accountType: BankAccountType;
+      openingBalance: number;
+      currency: Currency;
+    }
+  ) => Promise<void>;
   onDeleteBank: (id: string) => Promise<void>;
   onAddCard: (data: {
     name: string;
@@ -136,6 +147,16 @@ interface DashboardProps {
     dueDay: number;
     currency: Currency;
   }) => Promise<string | null>;
+  onUpdateCard: (
+    id: string,
+    updates: {
+      name: string;
+      creditLimit: number;
+      openingBalance: number;
+      dueDay: number;
+      currency: Currency;
+    }
+  ) => Promise<void>;
   onDeleteCard: (id: string) => Promise<void>;
   onAddBill: (data: {
     name: string;
@@ -213,6 +234,8 @@ export function Dashboard({
   selectedPaymentSource,
   currentUserEmail,
   isAdmin,
+  viewRoleMode,
+  onChangeViewRoleMode,
   allUsers,
   onSignIn,
   onToggleUserStatus,
@@ -230,8 +253,10 @@ export function Dashboard({
   onUpdateAsset,
   onDeleteAsset,
   onAddBank,
+  onUpdateBank,
   onDeleteBank,
   onAddCard,
+  onUpdateCard,
   onDeleteCard,
   onAddBill,
   onRecordBillPaid,
@@ -1013,6 +1038,7 @@ export function Dashboard({
             currency={currency}
             bankSummaries={summary.bankSummaries}
             onAddBank={onAddBank}
+            onUpdateBank={onUpdateBank}
             onDeleteBank={onDeleteBank}
           />
 
@@ -1020,6 +1046,7 @@ export function Dashboard({
             currency={currency}
             cardSummaries={summary.cardSummaries}
             onAddCard={onAddCard}
+            onUpdateCard={onUpdateCard}
             onDeleteCard={onDeleteCard}
           />
         </div>
@@ -1030,6 +1057,8 @@ export function Dashboard({
         <AdminPanel
           currentUserEmail={currentUserEmail}
           isAdmin={isAdmin}
+          viewRoleMode={viewRoleMode}
+          onChangeViewRoleMode={onChangeViewRoleMode}
           users={allUsers}
           onSignIn={onSignIn}
           onToggleUserStatus={onToggleUserStatus}

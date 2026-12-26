@@ -343,6 +343,15 @@ interface BankAccountsPanelProps {
     openingBalance: number;
     currency: Currency;
   }) => Promise<string | null>;
+  onUpdateBank: (
+    id: string,
+    updates: {
+      bankName: string;
+      accountType: BankAccountType;
+      openingBalance: number;
+      currency: Currency;
+    }
+  ) => Promise<void>;
   onDeleteBank: (id: string) => Promise<void>;
 }
 
@@ -350,14 +359,33 @@ export function BankAccountsPanel({
   currency,
   bankSummaries,
   onAddBank,
+  onUpdateBank,
   onDeleteBank,
 }: BankAccountsPanelProps) {
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [bankName, setBankName] = useState('');
   const [accountType, setAccountType] = useState<BankAccountType>('Salary');
   const [openingBalance, setOpeningBalance] = useState('');
   const [bankCurrency, setBankCurrency] = useState<Currency>(currency);
   const [saving, setSaving] = useState(false);
+
+  function resetForm() {
+    setEditingId(null);
+    setBankName('');
+    setAccountType('Salary');
+    setOpeningBalance('');
+    setBankCurrency(currency);
+  }
+
+  function startEdit(bs: BankSummary) {
+    setEditingId(bs.bank.id);
+    setBankName(bs.bank.bankName);
+    setAccountType(bs.bank.accountType);
+    setOpeningBalance(String(bs.bank.openingBalance));
+    setBankCurrency(bs.bank.currency);
+    setShowForm(true);
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -366,14 +394,18 @@ export function BankAccountsPanel({
     if (!trimmed) return;
     try {
       setSaving(true);
-      await onAddBank({
+      const payload = {
         bankName: trimmed,
         accountType,
         openingBalance: Math.round(bal * 100) / 100,
         currency: bankCurrency,
-      });
-      setBankName('');
-      setOpeningBalance('');
+      };
+      if (editingId) {
+        await onUpdateBank(editingId, payload);
+      } else {
+        await onAddBank(payload);
+      }
+      resetForm();
       setShowForm(false);
     } finally {
       setSaving(false);
@@ -392,73 +424,119 @@ export function BankAccountsPanel({
               Bank Accounts — Balances &amp; Bank-Linked Spends ({currency})
             </h2>
             <p className="text-xs text-slate-500">
-              Add multiple AED or INR bank accounts (Salary, Savings, Current, Business) and link them in Add Expense.
+              Add or edit multiple AED or INR bank accounts (Salary, Savings, Current, Business).
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={() => {
-            setBankCurrency(currency);
-            setShowForm((v) => !v);
+            if (showForm && editingId) {
+              resetForm();
+              setShowForm(false);
+            } else {
+              resetForm();
+              setShowForm((v) => !v);
+            }
           }}
           className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
         >
           <Plus className="h-3.5 w-3.5" />
-          Add Bank Account
+          {showForm ? 'Close' : 'Add Bank Account'}
         </button>
       </div>
 
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 sm:grid-cols-12"
+          className="mb-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5"
         >
-          <select
-            value={bankCurrency}
-            onChange={(e) => setBankCurrency(e.target.value as Currency)}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold sm:col-span-2"
-          >
-            <option value="AED">AED</option>
-            <option value="INR">INR ₹</option>
-          </select>
-          <input
-            type="text"
-            value={bankName}
-            onChange={(e) => setBankName(e.target.value)}
-            maxLength={80}
-            placeholder="e.g., Emirates NBD, ADCB, HDFC, ICICI"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-4"
-            required
-          />
-          <select
-            value={accountType}
-            onChange={(e) => setAccountType(e.target.value as BankAccountType)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
-          >
-            {BANK_ACCOUNT_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={openingBalance}
-            onChange={(e) => setOpeningBalance(e.target.value)}
-            placeholder={`Balance (${bankCurrency})`}
-            className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
-            required
-          />
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:col-span-2"
-          >
-            {saving ? 'Saving...' : 'Save Bank'}
-          </button>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-emerald-800">
+              {editingId ? 'Edit Bank Account' : 'Add New Bank Account'}
+            </span>
+            {editingId && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setShowForm(false);
+                }}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+              >
+                Cancel edit
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Currency
+              </label>
+              <select
+                value={bankCurrency}
+                onChange={(e) => setBankCurrency(e.target.value as Currency)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold"
+              >
+                <option value="AED">AED</option>
+                <option value="INR">INR ₹</option>
+              </select>
+            </div>
+            <div className="sm:col-span-4">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Bank Name
+              </label>
+              <input
+                type="text"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                maxLength={80}
+                placeholder="e.g., Emirates NBD, ADCB, HDFC"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                required
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Account Type
+              </label>
+              <select
+                value={accountType}
+                onChange={(e) => setAccountType(e.target.value as BankAccountType)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              >
+                {BANK_ACCOUNT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Opening Balance
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={openingBalance}
+                onChange={(e) => setOpeningBalance(e.target.value)}
+                placeholder={`0 (${bankCurrency})`}
+                className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                required
+              />
+            </div>
+            <div className="flex items-end sm:col-span-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                {saving ? 'Saving...' : editingId ? 'Update Bank' : 'Save Bank'}
+              </button>
+            </div>
+          </div>
         </form>
       )}
 
@@ -480,14 +558,26 @@ export function BankAccountsPanel({
                   </span>
                   <h3 className="mt-1.5 text-sm font-bold">{bs.bank.bankName}</h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onDeleteBank(bs.bank.id)}
-                  className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-rose-200"
-                  aria-label={`Delete ${bs.bank.bankName}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => startEdit(bs)}
+                    className="rounded-lg p-1 text-white/75 hover:bg-white/15 hover:text-white"
+                    aria-label={`Edit ${bs.bank.bankName}`}
+                    title="Edit bank account"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteBank(bs.bank.id)}
+                    className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-rose-200"
+                    aria-label={`Delete ${bs.bank.bankName}`}
+                    title="Delete bank account"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
               <div className="tabular-nums mt-3 grid grid-cols-3 gap-2 text-xs">
                 <div>
@@ -526,6 +616,16 @@ interface CreditCardsPanelProps {
     dueDay: number;
     currency: Currency;
   }) => Promise<string | null>;
+  onUpdateCard: (
+    id: string,
+    updates: {
+      name: string;
+      creditLimit: number;
+      openingBalance: number;
+      dueDay: number;
+      currency: Currency;
+    }
+  ) => Promise<void>;
   onDeleteCard: (id: string) => Promise<void>;
 }
 
@@ -533,15 +633,36 @@ export function CreditCardsPanel({
   currency,
   cardSummaries,
   onAddCard,
+  onUpdateCard,
   onDeleteCard,
 }: CreditCardsPanelProps) {
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [creditLimit, setCreditLimit] = useState('');
   const [openingBalance, setOpeningBalance] = useState('0');
   const [dueDay, setDueDay] = useState('15');
   const [cardCurrency, setCardCurrency] = useState<Currency>(currency);
   const [saving, setSaving] = useState(false);
+
+  function resetForm() {
+    setEditingId(null);
+    setName('');
+    setCreditLimit('');
+    setOpeningBalance('0');
+    setDueDay('15');
+    setCardCurrency(currency);
+  }
+
+  function startEdit(cs: CardSummary) {
+    setEditingId(cs.card.id);
+    setName(cs.card.name);
+    setCreditLimit(String(cs.card.creditLimit));
+    setOpeningBalance(String(cs.card.openingBalance));
+    setDueDay(String(cs.card.dueDay));
+    setCardCurrency(cs.card.currency);
+    setShowForm(true);
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -552,16 +673,19 @@ export function CreditCardsPanel({
     if (!trimmed || !Number.isFinite(lim) || lim <= 0) return;
     try {
       setSaving(true);
-      await onAddCard({
+      const payload = {
         name: trimmed,
         creditLimit: Math.round(lim * 100) / 100,
         openingBalance: Math.round(openBal * 100) / 100,
         dueDay: due,
         currency: cardCurrency,
-      });
-      setName('');
-      setCreditLimit('');
-      setOpeningBalance('0');
+      };
+      if (editingId) {
+        await onUpdateCard(editingId, payload);
+      } else {
+        await onAddCard(payload);
+      }
+      resetForm();
       setShowForm(false);
     } finally {
       setSaving(false);
@@ -580,80 +704,145 @@ export function CreditCardsPanel({
               Credit Cards — Spend, Balance &amp; Statement Due Dates ({currency})
             </h2>
             <p className="text-xs text-slate-500">
-              Add multiple credit cards and pick the exact card when logging expenses.
+              Add or edit multiple credit cards and pick the exact card when logging expenses.
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={() => {
-            setCardCurrency(currency);
-            setShowForm((v) => !v);
+            if (showForm && editingId) {
+              resetForm();
+              setShowForm(false);
+            } else {
+              resetForm();
+              setShowForm((v) => !v);
+            }
           }}
           className="inline-flex items-center gap-1 rounded-xl bg-[#525CEB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#434CD8]"
         >
           <Plus className="h-3.5 w-3.5" />
-          Add Credit Card
+          {showForm ? 'Close' : 'Add Credit Card'}
         </button>
       </div>
 
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="mb-4 grid grid-cols-1 gap-2 rounded-xl border border-indigo-200 bg-[#F5F6FF] p-3.5 sm:grid-cols-12"
+          className="mb-4 space-y-3 rounded-xl border border-indigo-200 bg-[#F5F6FF] p-3.5"
         >
-          <select
-            value={cardCurrency}
-            onChange={(e) => setCardCurrency(e.target.value as Currency)}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold sm:col-span-2"
-          >
-            <option value="AED">AED</option>
-            <option value="INR">INR ₹</option>
-          </select>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={80}
-            placeholder="e.g., ENBD Titanium, HDFC Regalia"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs sm:col-span-3"
-            required
-          />
-          <input
-            type="number"
-            min="1"
-            value={creditLimit}
-            onChange={(e) => setCreditLimit(e.target.value)}
-            placeholder="Credit Limit"
-            className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
-            required
-          />
-          <input
-            type="number"
-            min="0"
-            value={openingBalance}
-            onChange={(e) => setOpeningBalance(e.target.value)}
-            placeholder="Prev Balance"
-            className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-2"
-          />
-          <input
-            type="number"
-            min="1"
-            max="31"
-            value={dueDay}
-            onChange={(e) => setDueDay(e.target.value)}
-            placeholder="Due Day"
-            title="Statement Due Day of Month (1-31)"
-            className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-1"
-            required
-          />
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-[#525CEB] px-3 py-2 text-xs font-semibold text-white hover:bg-[#434CD8] sm:col-span-2"
-          >
-            {saving ? 'Saving...' : 'Save Card'}
-          </button>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#434CD8]">
+              {editingId ? 'Edit Credit Card Details' : 'Add New Credit Card'}
+            </span>
+            {editingId && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setShowForm(false);
+                }}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+              >
+                Cancel edit
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Currency
+              </label>
+              <select
+                value={cardCurrency}
+                onChange={(e) => setCardCurrency(e.target.value as Currency)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold"
+              >
+                <option value="AED">AED</option>
+                <option value="INR">INR ₹</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Card Name
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={80}
+                placeholder="e.g., ENBD Titanium, HDFC Regalia"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                required
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Credit Limit
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                value={creditLimit}
+                onChange={(e) => setCreditLimit(e.target.value)}
+                placeholder="e.g., 25000"
+                className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                required
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Previous Balance
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={openingBalance}
+                onChange={(e) => setOpeningBalance(e.target.value)}
+                placeholder="Opening / Unpaid"
+                title="Existing unpaid balance carried on this card before this month"
+                className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              />
+            </div>
+
+            <div className="sm:col-span-1">
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-600">
+                Due Day
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="31"
+                value={dueDay}
+                onChange={(e) => setDueDay(e.target.value)}
+                placeholder="1-31"
+                title="Monthly statement payment due day (1–31)"
+                className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs"
+                required
+              />
+            </div>
+
+            <div className="flex items-end sm:col-span-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full rounded-lg bg-[#525CEB] px-3 py-2 text-xs font-semibold text-white hover:bg-[#434CD8]"
+              >
+                {saving ? 'Saving...' : editingId ? 'Update Card' : 'Save Card'}
+              </button>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            <span className="font-semibold text-slate-700">Previous Balance</span> = unpaid amount already on the card ·{' '}
+            <span className="font-semibold text-slate-700">Due Day (1–31)</span> = day of each month your card statement is due.
+          </p>
         </form>
       )}
 
@@ -675,14 +864,26 @@ export function CreditCardsPanel({
                   </span>
                   <h3 className="mt-1.5 text-sm font-bold">{cs.card.name}</h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onDeleteCard(cs.card.id)}
-                  className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-rose-300"
-                  aria-label={`Delete ${cs.card.name}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => startEdit(cs)}
+                    className="rounded-lg p-1 text-white/75 hover:bg-white/15 hover:text-white"
+                    aria-label={`Edit ${cs.card.name}`}
+                    title="Edit credit card"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteCard(cs.card.id)}
+                    className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-rose-300"
+                    aria-label={`Delete ${cs.card.name}`}
+                    title="Delete credit card"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="tabular-nums mt-3 grid grid-cols-3 gap-2 text-xs">
@@ -714,7 +915,7 @@ export function CreditCardsPanel({
                   />
                 </div>
                 <div className="tabular-nums mt-1 flex justify-between text-[10px] text-indigo-200">
-                  <span>{Math.round(cs.utilizationPct)}% of limit used</span>
+                  <span>{Math.round(cs.utilizationPct)}% of limit used · Prev Bal: {formatCurrency(cs.card.openingBalance, cs.card.currency)}</span>
                   <span>Limit: {formatCurrency(cs.card.creditLimit, cs.card.currency)}</span>
                 </div>
               </div>
@@ -1344,6 +1545,8 @@ export function PayablesReceivablesPanel({
 interface AdminPanelProps {
   currentUserEmail: string | null;
   isAdmin: boolean;
+  viewRoleMode: 'admin' | 'user';
+  onChangeViewRoleMode: (mode: 'admin' | 'user') => void;
   users: UserProfileRecord[];
   onSignIn: () => Promise<void>;
   onToggleUserStatus: (profile: UserProfileRecord) => Promise<void>;
@@ -1352,61 +1555,120 @@ interface AdminPanelProps {
 export function AdminPanel({
   currentUserEmail,
   isAdmin,
+  viewRoleMode,
+  onChangeViewRoleMode,
   users,
   onSignIn,
   onToggleUserStatus,
 }: AdminPanelProps) {
+  const showingAdminView = viewRoleMode === 'admin';
+
   return (
     <section className="space-y-4">
       <div className="rounded-2xl border border-[#DCE1F9] bg-gradient-to-r from-[#EEF0FF] via-white to-[#F4EDFF] p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#525CEB] text-white">
-              {isAdmin ? <ShieldCheck className="h-5 w-5" /> : <UserCheck className="h-5 w-5" />}
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-xl text-white ${
+                showingAdminView ? 'bg-[#525CEB]' : 'bg-emerald-600'
+              }`}
+            >
+              {showingAdminView ? (
+                <ShieldCheck className="h-5 w-5" />
+              ) : (
+                <UserCheck className="h-5 w-5" />
+              )}
             </div>
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Account Roles: Admin &amp; User Access
+                {showingAdminView ? 'Admin View — Workspace & User Oversight' : 'User View — Standard Personal Ledger'}
               </h2>
               <p className="text-xs text-slate-600">
                 {currentUserEmail
                   ? `Signed in as ${currentUserEmail} (${isAdmin ? 'Admin Account' : 'Standard User Account'})`
-                  : 'Sign in with Google to access your Admin or User account.'}
+                  : 'Switch between Admin View and User View to preview both account experiences.'}
               </p>
             </div>
           </div>
 
-          <span
-            className={`rounded-full px-3 py-1 text-xs font-extrabold ${
-              isAdmin
-                ? 'bg-[#525CEB] text-white'
-                : currentUserEmail
-                ? 'bg-emerald-100 text-emerald-800'
-                : 'bg-slate-200 text-slate-700'
-            }`}
+          {/* Interactive Admin View / User View Switcher */}
+          <div
+            className="inline-flex rounded-xl border border-[#D8DDF8] bg-white p-1 shadow-2xs"
+            role="group"
+            aria-label="Switch Admin or User view"
           >
-            {isAdmin ? 'ADMIN ROLE' : currentUserEmail ? 'USER ROLE' : 'GUEST PREVIEW'}
-          </span>
+            <button
+              type="button"
+              onClick={() => onChangeViewRoleMode('admin')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                showingAdminView
+                  ? 'bg-[#525CEB] text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Admin View
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeViewRoleMode('user')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                !showingAdminView
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              User View
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-indigo-200/70 bg-white p-3.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#434CD8]">
-              <ShieldCheck className="h-4 w-4" />
-              Admin Account ({ADMIN_EMAIL})
+          <div
+            className={`rounded-xl border bg-white p-3.5 transition ${
+              showingAdminView
+                ? 'border-[#525CEB] ring-2 ring-[#525CEB]/15'
+                : 'border-indigo-200/70 opacity-75'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-xs font-bold text-[#434CD8]">
+                <ShieldCheck className="h-4 w-4" />
+                Admin Account ({ADMIN_EMAIL})
+              </span>
+              {showingAdminView && (
+                <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#525CEB]">
+                  Active View
+                </span>
+              )}
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Full personal finance access PLUS user directory visibility, account status management
-              (active/suspended), and workspace oversight.
+              Full personal finance access PLUS Registered Accounts directory, account status
+              management (active/suspended), and workspace oversight.
             </p>
           </div>
-          <div className="rounded-xl border border-emerald-200/70 bg-white p-3.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-emerald-700">
-              <Users className="h-4 w-4" />
-              User Account (Any Other Google Account)
+
+          <div
+            className={`rounded-xl border bg-white p-3.5 transition ${
+              !showingAdminView
+                ? 'border-emerald-500 ring-2 ring-emerald-500/15'
+                : 'border-emerald-200/70 opacity-75'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-xs font-bold text-emerald-700">
+                <Users className="h-4 w-4" />
+                User Account (Any Other Google Account)
+              </span>
+              {!showingAdminView && (
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                  Active View
+                </span>
+              )}
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Dedicated private personal finance ledger (incomes, cards, banks, bills, payables,
+              Dedicated private personal finance ledger (incomes, banks, cards, bills, deadlines,
               investments &amp; Nora AI) isolated strictly per signed-in user.
             </p>
           </div>
@@ -1423,14 +1685,14 @@ export function AdminPanel({
         )}
       </div>
 
-      {/* Admin-only Registered Users Directory */}
-      {isAdmin && (
+      {/* Admin View Content */}
+      {showingAdminView ? (
         <div className="rounded-2xl border border-[#E6E9F4] bg-white p-5 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
-          <div className="mb-3.5 flex items-center justify-between">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-[#525CEB]" />
               <h3 className="text-sm font-bold text-slate-900">
-                Registered Accounts ({users.length})
+                Registered Accounts {isAdmin ? `(${users.length})` : '(Admin Access Required)'}
               </h3>
             </div>
             <span className="rounded-full bg-[#EEF0FF] px-2.5 py-0.5 text-[11px] font-bold text-[#525CEB]">
@@ -1438,7 +1700,27 @@ export function AdminPanel({
             </span>
           </div>
 
-          {users.length === 0 ? (
+          {!isAdmin ? (
+            <div className="rounded-xl border border-dashed border-indigo-200 bg-[#F8F9FF] p-5 text-center">
+              <p className="text-xs font-semibold text-slate-700">
+                {currentUserEmail
+                  ? `You are currently signed in as a Standard User (${currentUserEmail}).`
+                  : 'Sign in with the Admin Google account to view and manage live registered users.'}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Only the verified admin account (<span className="font-semibold">{ADMIN_EMAIL}</span>) can list accounts or toggle active/suspended status.
+              </p>
+              {!currentUserEmail && (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#525CEB] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#434CD8]"
+                >
+                  Sign in as Admin
+                </button>
+              )}
+            </div>
+          ) : users.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
               Registered accounts appear here as users sign in with Google.
             </p>
@@ -1491,6 +1773,16 @@ export function AdminPanel({
               ))}
             </div>
           )}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+          <div className="flex items-center gap-2 text-emerald-700">
+            <UserCheck className="h-4 w-4" />
+            <h3 className="text-sm font-bold text-slate-900">User View Active</h3>
+          </div>
+          <p className="mt-1.5 text-xs text-slate-600">
+            You are viewing Clear Pocket as a standard user. Admin directory and account management controls are hidden, and all Dashboard screens show your private personal finance workspace (AED &amp; INR income, expenses, multiple banks &amp; credit cards, deadlines, investments, and Nora AI).
+          </p>
         </div>
       )}
     </section>

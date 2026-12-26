@@ -122,6 +122,7 @@ export default function App() {
   const [isSendingNora, setIsSendingNora] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [toast, setToast] = useState<string>('');
+  const [viewRoleMode, setViewRoleMode] = useState<'admin' | 'user'>('user');
 
   const isAdmin = Boolean(
     user?.email && user.email.toLowerCase() === ADMIN_EMAIL && user.emailVerified
@@ -130,6 +131,19 @@ export default function App() {
   function showToast(msg: string) {
     setToast(msg);
     window.setTimeout(() => setToast(''), 3500);
+  }
+
+  function handleChangeViewRoleMode(mode: 'admin' | 'user') {
+    setViewRoleMode(mode);
+    if (mode === 'admin') {
+      setActiveView('admin');
+      showToast('Switched to Admin View');
+    } else {
+      if (activeView === 'admin') {
+        setActiveView('dashboard');
+      }
+      showToast('Switched to User View');
+    }
   }
 
   // Normalize 127.0.0.1 -> localhost on load
@@ -1078,6 +1092,30 @@ export default function App() {
     }
   }
 
+  async function handleUpdateBank(
+    id: string,
+    updates: {
+      bankName: string;
+      accountType: BankAccountType;
+      openingBalance: number;
+      currency: Currency;
+    }
+  ) {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      await updateDoc(doc(db, 'banks', id), {
+        bankName: updates.bankName.trim().slice(0, 80),
+        accountType: updates.accountType,
+        openingBalance: Math.max(0, Math.round(updates.openingBalance * 100) / 100),
+        currency: updates.currency,
+      });
+      showToast(`Updated bank account: ${updates.bankName}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `banks/${id}`);
+    }
+  }
+
   async function handleDeleteBank(id: string) {
     if (!user) {
       await ensureSignedIn();
@@ -1122,6 +1160,32 @@ export default function App() {
       return ref.id;
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'cards');
+    }
+  }
+
+  async function handleUpdateCard(
+    id: string,
+    updates: {
+      name: string;
+      creditLimit: number;
+      openingBalance: number;
+      dueDay: number;
+      currency: Currency;
+    }
+  ) {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      await updateDoc(doc(db, 'cards', id), {
+        name: updates.name.trim().slice(0, 80),
+        creditLimit: Math.round(updates.creditLimit * 100) / 100,
+        openingBalance: Math.max(0, Math.round(updates.openingBalance * 100) / 100),
+        dueDay: Math.round(Math.min(31, Math.max(1, updates.dueDay))),
+        currency: updates.currency,
+      });
+      showToast(`Updated card: ${updates.name}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `cards/${id}`);
     }
   }
 
@@ -1699,29 +1763,40 @@ export default function App() {
         <header className="sticky top-0 z-30 border-b border-[#E6E8F2] bg-[#F3F4F9]/95 px-4 py-3.5 backdrop-blur-md sm:px-6">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
                   Hi, {firstName}
                 </h1>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('admin')}
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
-                    isAdmin
-                      ? 'bg-[#525CEB] text-white hover:bg-[#434CD8]'
-                      : user
-                      ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                      : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                  }`}
-                  title="Open Admin & Account Roles"
+                <div
+                  className="inline-flex rounded-xl border border-[#D8DDF8] bg-white p-0.5 shadow-2xs"
+                  role="group"
+                  aria-label="Switch between User View and Admin View"
                 >
-                  {isAdmin ? (
-                    <ShieldCheck className="h-3 w-3" />
-                  ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleChangeViewRoleMode('user')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      viewRoleMode === 'user'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
                     <UserCheck className="h-3 w-3" />
-                  )}
-                  {isAdmin ? 'Admin' : user ? 'User' : 'Roles'}
-                </button>
+                    User View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeViewRoleMode('admin')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      viewRoleMode === 'admin'
+                        ? 'bg-[#525CEB] text-white'
+                        : 'text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    Admin View
+                  </button>
+                </div>
               </div>
               <p className="text-xs text-slate-500">
                 Track AED &amp; INR income, banks, cards, bills, deadlines &amp; investments
@@ -1924,6 +1999,8 @@ export default function App() {
               selectedPaymentSource={selectedPaymentSource}
               currentUserEmail={user?.email || null}
               isAdmin={isAdmin}
+              viewRoleMode={viewRoleMode}
+              onChangeViewRoleMode={handleChangeViewRoleMode}
               allUsers={allUsers}
               onSignIn={async () => {
                 await ensureSignedIn();
@@ -1943,8 +2020,10 @@ export default function App() {
               onUpdateAsset={handleUpdateAsset}
               onDeleteAsset={handleDeleteAsset}
               onAddBank={handleAddBank}
+              onUpdateBank={handleUpdateBank}
               onDeleteBank={handleDeleteBank}
               onAddCard={handleAddCard}
+              onUpdateCard={handleUpdateCard}
               onDeleteCard={handleDeleteCard}
               onAddBill={handleAddBill}
               onRecordBillPaid={handleRecordBillPaid}

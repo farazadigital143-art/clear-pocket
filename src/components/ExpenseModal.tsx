@@ -482,23 +482,33 @@ export function ExpenseModal({
                       className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                     />
                     <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        value={quickCardLimit}
-                        onChange={(e) => setQuickCardLimit(e.target.value)}
-                        placeholder={`Limit (${txCurrency})`}
-                        className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                      />
-                      <input
-                        type="number"
-                        min="1"
-                        max="31"
-                        value={quickCardDueDay}
-                        onChange={(e) => setQuickCardDueDay(e.target.value)}
-                        placeholder="Due Day (1-31)"
-                        className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                      />
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-bold text-slate-600">
+                          Credit Limit ({txCurrency})
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={quickCardLimit}
+                          onChange={(e) => setQuickCardLimit(e.target.value)}
+                          placeholder={`e.g., 25000`}
+                          className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-bold text-slate-600">
+                          Statement Due Day (1–31)
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="31"
+                          value={quickCardDueDay}
+                          onChange={(e) => setQuickCardDueDay(e.target.value)}
+                          placeholder="15"
+                          className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
                     </div>
                     <button
                       type="button"
