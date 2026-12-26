@@ -4,6 +4,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   onSnapshot,
@@ -21,7 +22,6 @@ import {
   Coins,
   CreditCard,
   Crown,
-  Database,
   ExternalLink,
   Eye,
   EyeOff,
@@ -36,6 +36,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Target,
   Upload,
   UserCheck,
 } from 'lucide-react';
@@ -58,13 +59,6 @@ import {
   formatCurrency,
   getDeadlineInfo,
   getDefaultSettingsForCurrency,
-  getSampleAssets,
-  getSampleBanks,
-  getSampleBills,
-  getSampleCards,
-  getSampleDebts,
-  getSampleIncomes,
-  getSampleTransactions,
   getTodayIso,
   normalizeCurrencyCode,
   type AssetHoldingRecord,
@@ -72,6 +66,8 @@ import {
   type BankAccountRecord,
   type BankAccountType,
   type BillFrequency,
+  type BudgetMap,
+  type CardSummary,
   type CreditCardRecord,
   type Currency,
   type CurrencyViewMode,
@@ -142,7 +138,6 @@ export default function App() {
   const [isRailCollapsed, setIsRailCollapsed] = useState(false);
   const [privacyMasked, setPrivacyMasked] = useState(false);
   const [isSendingNora, setIsSendingNora] = useState(false);
-  const [isSeeding, setIsSeeding] = useState(false);
   const [toast, setToast] = useState<string>('');
   const [viewRoleMode, setViewRoleMode] = useState<'admin' | 'user'>('user');
 
@@ -422,6 +417,13 @@ export default function App() {
                   incomeType: String(data.incomeType || 'Salary'),
                   amount: Number(data.amount || 0),
                   currency: normalizeCurrencyCode(data.currency, 'AED'),
+                  depositAccountType: data.depositAccountType
+                    ? (data.depositAccountType as PaymentSource)
+                    : undefined,
+                  depositAccountId: data.depositAccountId ? String(data.depositAccountId) : undefined,
+                  depositAccountName: data.depositAccountName
+                    ? String(data.depositAccountName)
+                    : undefined,
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
               })
@@ -444,6 +446,7 @@ export default function App() {
                   ownerId: String(data.ownerId || currentUser.uid),
                   name: String(data.name || 'Asset'),
                   assetType: String(data.assetType || 'Gold'),
+                  subCategory: data.subCategory ? String(data.subCategory) : undefined,
                   quantity: String(data.quantity || ''),
                   weightGrams: data.weightGrams !== undefined ? Number(data.weightGrams) : undefined,
                   karat: data.karat ? String(data.karat) : undefined,
@@ -507,6 +510,10 @@ export default function App() {
                   frequency: (data.frequency as BillFrequency) || 'Monthly',
                   nextDueDate: String(data.nextDueDate || getTodayIso()),
                   paymentSource: (data.paymentSource as PaymentSource) || 'Bank',
+                  paymentAccountId: data.paymentAccountId ? String(data.paymentAccountId) : undefined,
+                  paymentAccountName: data.paymentAccountName
+                    ? String(data.paymentAccountName)
+                    : undefined,
                   active: data.active !== false,
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
@@ -535,6 +542,13 @@ export default function App() {
                   dueDate: String(data.dueDate || ''),
                   status: data.status === 'settled' ? 'settled' : 'open',
                   note: String(data.note || ''),
+                  settledPaymentSource: data.settledPaymentSource
+                    ? (data.settledPaymentSource as PaymentSource)
+                    : undefined,
+                  settledAccountId: data.settledAccountId ? String(data.settledAccountId) : undefined,
+                  settledAccountName: data.settledAccountName
+                    ? String(data.settledAccountName)
+                    : undefined,
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
               })
@@ -585,21 +599,25 @@ export default function App() {
                     )
                   : {};
               const fallback = getDefaultSettingsForCurrency(activeCur, rawRates);
-              const parsedCustomCurrencies = Array.isArray(data.customCurrencies)
-                ? Array.from(
-                    new Set(
-                      data.customCurrencies.map((c: unknown) =>
-                        normalizeCurrencyCode(String(c || ''), 'AED')
+              const parsedCustomCurrencies =
+                Array.isArray(data.customCurrencies) && data.customCurrencies.length > 0
+                  ? Array.from(
+                      new Set(
+                        data.customCurrencies.map((c: unknown) =>
+                          normalizeCurrencyCode(String(c || ''), 'AED')
+                        )
                       )
                     )
-                  )
-                : ['AED', 'INR'];
+                  : ['AED', 'INR'];
               setSettings({
                 currency: activeCur,
                 monthlyIncome: Number(data.monthlyIncome ?? fallback.monthlyIncome),
                 savingsTarget: Number(data.savingsTarget ?? fallback.savingsTarget),
                 fxAedToInr: Number(data.fxAedToInr ?? 23.0),
-                budgets: { ...fallback.budgets, ...(data.budgets || {}) },
+                budgets:
+                  data.budgets && typeof data.budgets === 'object'
+                    ? (data.budgets as BudgetMap)
+                    : { ...fallback.budgets },
                 visibleFeatures: {
                   ...DEFAULT_VISIBLE_FEATURES,
                   ...(data.visibleFeatures || {}),
@@ -612,6 +630,9 @@ export default function App() {
                   : [],
                 customAssetCategories: Array.isArray(data.customAssetCategories)
                   ? data.customAssetCategories.map(String)
+                  : [],
+                customAssetSubCategories: Array.isArray(data.customAssetSubCategories)
+                  ? data.customAssetSubCategories.map(String)
                   : [],
                 customCurrencies: parsedCustomCurrencies,
                 currencyRates: rawRates,
@@ -658,35 +679,14 @@ export default function App() {
     };
   }, []);
 
-  const activeTransactions = useMemo(
-    () => (user ? cloudTransactions : getSampleTransactions('preview')),
-    [user, cloudTransactions]
-  );
-  const activeIncomes = useMemo(
-    () => (user ? cloudIncomes : getSampleIncomes('preview')),
-    [user, cloudIncomes]
-  );
-  const activeAssets = useMemo(
-    () => (user ? cloudAssets : getSampleAssets('preview')),
-    [user, cloudAssets]
-  );
-  const activeCards = useMemo(
-    () => (user ? cloudCards : getSampleCards('preview')),
-    [user, cloudCards]
-  );
-  const activeBanks = useMemo(
-    () => (user ? cloudBanks : getSampleBanks('preview')),
-    [user, cloudBanks]
-  );
-  const activeBills = useMemo(
-    () => (user ? cloudBills : getSampleBills('preview')),
-    [user, cloudBills]
-  );
-  const activeDebts = useMemo(
-    () => (user ? cloudDebts : getSampleDebts('preview')),
-    [user, cloudDebts]
-  );
-  const activeTrackers = useMemo(() => (user ? cloudTrackers : []), [user, cloudTrackers]);
+  const activeTransactions = cloudTransactions;
+  const activeIncomes = cloudIncomes;
+  const activeAssets = cloudAssets;
+  const activeCards = cloudCards;
+  const activeBanks = cloudBanks;
+  const activeBills = cloudBills;
+  const activeDebts = cloudDebts;
+  const activeTrackers = cloudTrackers;
 
   const effectiveSettings = useMemo<UserSettings>(
     () => ({ ...settings, currency }),
@@ -719,39 +719,32 @@ export default function App() {
 
   const expenseCategories = useMemo(
     () =>
-      Array.from(
-        new Set([...DEFAULT_EXPENSE_CATEGORIES, ...(settings.customExpenseCategories || [])])
-      ),
+      settings.customExpenseCategories && settings.customExpenseCategories.length > 0
+        ? Array.from(new Set(settings.customExpenseCategories))
+        : [...DEFAULT_EXPENSE_CATEGORIES],
     [settings.customExpenseCategories]
   );
   const incomeCategories = useMemo(
     () =>
-      Array.from(
-        new Set([...DEFAULT_INCOME_CATEGORIES, ...(settings.customIncomeCategories || [])])
-      ),
+      settings.customIncomeCategories && settings.customIncomeCategories.length > 0
+        ? Array.from(new Set(settings.customIncomeCategories))
+        : [...DEFAULT_INCOME_CATEGORIES],
     [settings.customIncomeCategories]
   );
   const assetCategories = useMemo(
     () =>
-      Array.from(
-        new Set([...DEFAULT_ASSET_CATEGORIES, ...(settings.customAssetCategories || [])])
-      ),
+      settings.customAssetCategories && settings.customAssetCategories.length > 0
+        ? Array.from(new Set(settings.customAssetCategories))
+        : [...DEFAULT_ASSET_CATEGORIES],
     [settings.customAssetCategories]
   );
 
-  const enabledCurrencies = useMemo(
-    () =>
-      Array.from(
-        new Set<string>([
-          'AED',
-          'INR',
-          initialRegionCur,
-          currency,
-          ...(settings.customCurrencies || []).map((c) => normalizeCurrencyCode(c, 'AED')),
-        ])
-      ).slice(0, 12),
-    [initialRegionCur, currency, settings.customCurrencies]
-  );
+  const enabledCurrencies = useMemo(() => {
+    const raw = (settings.customCurrencies || []).map((c) => normalizeCurrencyCode(c, 'AED'));
+    const list = Array.from(new Set(raw.filter((c) => c.length === 3)));
+    if (list.length > 0) return list.slice(0, 12);
+    return Array.from(new Set([initialRegionCur, 'AED', 'INR'])).slice(0, 12);
+  }, [initialRegionCur, settings.customCurrencies]);
 
   // All card & bank summaries across ALL enabled currencies so ExpenseModal can switch seamlessly
   const { allCardSummaries, allBankSummaries } = useMemo(() => {
@@ -902,14 +895,20 @@ export default function App() {
         }
       }
     }
+    const rawCurrencies = (next.customCurrencies || []).map((c) =>
+      normalizeCurrencyCode(c, 'AED')
+    );
     const cleanedCurrencies = Array.from(
-      new Set([
-        'AED',
-        'INR',
-        normalizeCurrencyCode(next.currency, 'AED'),
-        ...(next.customCurrencies || []).map((c) => normalizeCurrencyCode(c, 'AED')),
-      ])
+      new Set(rawCurrencies.length > 0 ? rawCurrencies : [normalizeCurrencyCode(next.currency, 'AED')])
     ).slice(0, 12);
+    const cleanedBudgets: BudgetMap = {};
+    for (const [k, v] of Object.entries(next.budgets || {}).slice(0, 40)) {
+      const key = k.trim().slice(0, 40);
+      const val = Number(v);
+      if (key && Number.isFinite(val) && val >= 0) {
+        cleanedBudgets[key] = Math.round(val * 100) / 100;
+      }
+    }
     try {
       await setDoc(
         ref,
@@ -919,11 +918,12 @@ export default function App() {
           monthlyIncome: next.monthlyIncome,
           savingsTarget: next.savingsTarget,
           fxAedToInr: next.fxAedToInr,
-          budgets: next.budgets,
+          budgets: cleanedBudgets,
           visibleFeatures: next.visibleFeatures,
-          customExpenseCategories: next.customExpenseCategories.slice(0, 30),
-          customIncomeCategories: next.customIncomeCategories.slice(0, 30),
-          customAssetCategories: next.customAssetCategories.slice(0, 30),
+          customExpenseCategories: (next.customExpenseCategories || []).slice(0, 30),
+          customIncomeCategories: (next.customIncomeCategories || []).slice(0, 30),
+          customAssetCategories: (next.customAssetCategories || []).slice(0, 30),
+          customAssetSubCategories: (next.customAssetSubCategories || []).slice(0, 40),
           customCurrencies: cleanedCurrencies,
           currencyRates: cleanedRates,
           updatedAt: serverTimestamp(),
@@ -942,11 +942,12 @@ export default function App() {
     if (nextMode !== 'ALL') {
       const code = normalizeCurrencyCode(nextMode, 'AED');
       const defaults = getDefaultSettingsForCurrency(code, settings.currencyRates);
+      const hasBudgets = Object.keys(settings.budgets || {}).length > 0;
       const nextSettings: UserSettings = {
         ...settings,
         currency: code,
-        savingsTarget: defaults.savingsTarget,
-        budgets: { ...defaults.budgets },
+        savingsTarget: settings.savingsTarget > 0 ? settings.savingsTarget : defaults.savingsTarget,
+        budgets: hasBudgets ? settings.budgets : { ...defaults.budgets },
       };
       setSettings(nextSettings);
       if (auth.currentUser) {
@@ -958,18 +959,19 @@ export default function App() {
   async function handleAddCurrency(rawCode: string, ratePerAed?: number) {
     const code = normalizeCurrencyCode(rawCode, 'AED');
     const nextCurrencies = Array.from(
-      new Set([...(settings.customCurrencies || ['AED', 'INR']), code])
+      new Set([...enabledCurrencies, code])
     ).slice(0, 12);
     const nextRates = { ...(settings.currencyRates || {}) };
     if (ratePerAed && Number.isFinite(ratePerAed) && ratePerAed > 0) {
       nextRates[code] = ratePerAed;
     }
     const defaults = getDefaultSettingsForCurrency(code, nextRates);
+    const hasBudgets = Object.keys(settings.budgets || {}).length > 0;
     const nextSettings: UserSettings = {
       ...settings,
       currency: code,
-      savingsTarget: defaults.savingsTarget,
-      budgets: { ...defaults.budgets },
+      savingsTarget: settings.savingsTarget > 0 ? settings.savingsTarget : defaults.savingsTarget,
+      budgets: hasBudgets ? settings.budgets : { ...defaults.budgets },
       customCurrencies: nextCurrencies,
       currencyRates: nextRates,
     };
@@ -979,6 +981,47 @@ export default function App() {
       await persistSettings(auth.currentUser, nextSettings);
     }
     showToast(`Active currency set to ${code}`);
+  }
+
+  async function handleRemoveCurrency(rawCode: string) {
+    const code = normalizeCurrencyCode(rawCode, 'AED');
+    if (enabledCurrencies.length <= 1) {
+      showToast('Keep at least one active currency');
+      return;
+    }
+    const nextCurrencies = enabledCurrencies.filter((c) => c !== code);
+    if (nextCurrencies.length === 0) return;
+    const nextActive = currency === code ? nextCurrencies[0] : currency;
+    if (currencyMode === code) {
+      setCurrencyMode(nextActive);
+    }
+    const nextSettings: UserSettings = {
+      ...settings,
+      currency: nextActive,
+      customCurrencies: nextCurrencies,
+    };
+    setSettings(nextSettings);
+    if (auth.currentUser) {
+      await persistSettings(auth.currentUser, nextSettings);
+    }
+    showToast(`Removed currency ${code}`);
+  }
+
+  async function handleUpdateBudgets(nextBudgets: BudgetMap) {
+    const sanitized: BudgetMap = {};
+    for (const [k, v] of Object.entries(nextBudgets).slice(0, 40)) {
+      const key = k.trim().slice(0, 40);
+      const val = Number(v);
+      if (key && Number.isFinite(val) && val >= 0) {
+        sanitized[key] = Math.round(val * 100) / 100;
+      }
+    }
+    const nextSettings: UserSettings = { ...settings, budgets: sanitized };
+    setSettings(nextSettings);
+    if (auth.currentUser) {
+      await persistSettings(auth.currentUser, nextSettings);
+    }
+    showToast('Monthly category budgets saved');
   }
 
   async function handleToggleFeature(key: FeatureKey) {
@@ -1005,11 +1048,22 @@ export default function App() {
         : kind === 'income'
         ? 'customIncomeCategories'
         : 'customAssetCategories';
-    const currentList = settings[field] || [];
-    if (currentList.includes(cleaned)) return;
+    const baseList =
+      kind === 'expense'
+        ? expenseCategories
+        : kind === 'income'
+        ? incomeCategories
+        : assetCategories;
+    if (baseList.some((c) => c.toLowerCase() === cleaned.toLowerCase())) return;
+    const nextList = [...baseList, cleaned].slice(0, 30);
+    const nextBudgets =
+      kind === 'expense'
+        ? { ...settings.budgets, [cleaned]: settings.budgets[cleaned] ?? 0 }
+        : settings.budgets;
     const nextSettings: UserSettings = {
       ...settings,
-      [field]: [...currentList, cleaned].slice(0, 30),
+      [field]: nextList,
+      budgets: nextBudgets,
     };
     setSettings(nextSettings);
     const activeUser = await ensureSignedIn();
@@ -1019,143 +1073,136 @@ export default function App() {
     showToast(`Added category "${cleaned}"`);
   }
 
-  async function handleLoadSampleMonth() {
-    const activeUser = await ensureSignedIn();
-    if (!activeUser) return;
-    try {
-      setIsSeeding(true);
-      const batch = writeBatch(db);
-      const accountIdMap = new Map<string, string>();
-
-      for (const card of getSampleCards(activeUser.uid)) {
-        const ref = doc(collection(db, 'cards'));
-        accountIdMap.set(card.id, ref.id);
-        batch.set(ref, {
-          ownerId: activeUser.uid,
-          name: card.name,
-          creditLimit: card.creditLimit,
-          openingBalance: card.openingBalance,
-          dueDay: Math.round(card.dueDay),
-          currency: card.currency,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      for (const bank of getSampleBanks(activeUser.uid)) {
-        const ref = doc(collection(db, 'banks'));
-        accountIdMap.set(bank.id, ref.id);
-        batch.set(ref, {
-          ownerId: activeUser.uid,
-          bankName: bank.bankName,
-          accountType: bank.accountType,
-          openingBalance: bank.openingBalance,
-          currency: bank.currency,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      for (const tx of getSampleTransactions(activeUser.uid)) {
-        batch.set(doc(collection(db, 'transactions')), {
-          ownerId: activeUser.uid,
-          merchant: tx.merchant,
-          amount: tx.amount,
-          currency: tx.currency,
-          category: tx.category,
-          paymentSource: tx.paymentSource,
-          paymentAccountId: tx.paymentAccountId ? accountIdMap.get(tx.paymentAccountId) || '' : '',
-          paymentAccountName: tx.paymentAccountName || '',
-          date: tx.date,
-          note: tx.note,
-          source: 'sample',
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      for (const inc of getSampleIncomes(activeUser.uid)) {
-        batch.set(doc(collection(db, 'incomes')), {
-          ownerId: activeUser.uid,
-          name: inc.name,
-          incomeType: inc.incomeType,
-          amount: inc.amount,
-          currency: inc.currency,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      for (const asset of getSampleAssets(activeUser.uid)) {
-        batch.set(doc(collection(db, 'assets')), {
-          ownerId: activeUser.uid,
-          name: asset.name,
-          assetType: asset.assetType,
-          quantity: asset.quantity,
-          weightGrams: asset.weightGrams || 0,
-          karat: asset.karat || '',
-          value: asset.value,
-          purchasePrice: asset.purchasePrice || 0,
-          purchaseDate: asset.purchaseDate || '',
-          monthlyRevenue: asset.monthlyRevenue || 0,
-          monthlyExpense: asset.monthlyExpense || 0,
-          shareRatio: asset.shareRatio ?? 100,
-          currency: asset.currency,
-          note: asset.note,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      for (const bill of getSampleBills(activeUser.uid)) {
-        batch.set(doc(collection(db, 'bills')), {
-          ownerId: activeUser.uid,
-          name: bill.name,
-          billType: bill.billType,
-          amount: bill.amount,
-          currency: bill.currency,
-          frequency: bill.frequency,
-          nextDueDate: bill.nextDueDate,
-          paymentSource: bill.paymentSource,
-          active: true,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      for (const debt of getSampleDebts(activeUser.uid)) {
-        batch.set(doc(collection(db, 'debts')), {
-          ownerId: activeUser.uid,
-          kind: debt.kind,
-          personName: debt.personName,
-          amount: debt.amount,
-          currency: debt.currency,
-          dueDate: debt.dueDate,
-          status: debt.status,
-          note: debt.note,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      batch.set(
-        doc(db, 'settings', activeUser.uid),
-        {
-          ownerId: activeUser.uid,
-          currency: effectiveSettings.currency,
-          monthlyIncome: effectiveSettings.monthlyIncome,
-          savingsTarget: effectiveSettings.savingsTarget,
-          fxAedToInr: effectiveSettings.fxAedToInr,
-          budgets: effectiveSettings.budgets,
-          visibleFeatures: effectiveSettings.visibleFeatures,
-          customExpenseCategories: effectiveSettings.customExpenseCategories,
-          customIncomeCategories: effectiveSettings.customIncomeCategories,
-          customAssetCategories: effectiveSettings.customAssetCategories,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-
-      await batch.commit();
-      showToast('Loaded full AED + INR sample data (cards, bills, payables, Gold & Hotel)');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'transactions');
-    } finally {
-      setIsSeeding(false);
+  async function handleRenameCategory(
+    kind: 'expense' | 'income' | 'asset',
+    oldName: string,
+    newName: string
+  ) {
+    const cleaned = newName.trim().slice(0, 40);
+    if (!cleaned || cleaned === oldName) return;
+    const field =
+      kind === 'expense'
+        ? 'customExpenseCategories'
+        : kind === 'income'
+        ? 'customIncomeCategories'
+        : 'customAssetCategories';
+    const baseList =
+      kind === 'expense'
+        ? expenseCategories
+        : kind === 'income'
+        ? incomeCategories
+        : assetCategories;
+    const nextList = Array.from(
+      new Set(baseList.map((c) => (c === oldName ? cleaned : c)))
+    ).slice(0, 30);
+    const nextBudgets = { ...settings.budgets };
+    if (kind === 'expense' && Object.prototype.hasOwnProperty.call(nextBudgets, oldName)) {
+      nextBudgets[cleaned] = nextBudgets[oldName];
+      delete nextBudgets[oldName];
     }
+    const nextSettings: UserSettings = {
+      ...settings,
+      [field]: nextList,
+      budgets: nextBudgets,
+    };
+    setSettings(nextSettings);
+    if (selectedCategory === oldName) {
+      setSelectedCategory(cleaned);
+    }
+    const activeUser = await ensureSignedIn();
+    if (activeUser) {
+      await persistSettings(activeUser, nextSettings);
+      try {
+        const batch = writeBatch(db);
+        let ops = 0;
+        if (kind === 'expense') {
+          for (const tx of activeTransactions) {
+            if (tx.category === oldName && ops < 400) {
+              batch.update(doc(db, 'transactions', tx.id), { category: cleaned });
+              ops++;
+            }
+          }
+        } else if (kind === 'income') {
+          for (const inc of activeIncomes) {
+            if (inc.incomeType === oldName && ops < 400) {
+              batch.update(doc(db, 'incomes', inc.id), { incomeType: cleaned });
+              ops++;
+            }
+          }
+        } else {
+          for (const asset of activeAssets) {
+            if (asset.assetType === oldName && ops < 400) {
+              batch.update(doc(db, 'assets', asset.id), { assetType: cleaned });
+              ops++;
+            }
+          }
+        }
+        if (ops > 0) {
+          await batch.commit();
+        }
+      } catch (err) {
+        console.warn('Could not cascade category rename to existing records:', err);
+      }
+    }
+    showToast(`Renamed "${oldName}" to "${cleaned}"`);
+  }
+
+  async function handleDeleteCategory(
+    kind: 'expense' | 'income' | 'asset',
+    catName: string
+  ) {
+    const field =
+      kind === 'expense'
+        ? 'customExpenseCategories'
+        : kind === 'income'
+        ? 'customIncomeCategories'
+        : 'customAssetCategories';
+    const baseList =
+      kind === 'expense'
+        ? expenseCategories
+        : kind === 'income'
+        ? incomeCategories
+        : assetCategories;
+    if (baseList.length <= 1) {
+      showToast('Keep at least one category');
+      return;
+    }
+    const nextList = baseList.filter((c) => c !== catName);
+    const nextBudgets = { ...settings.budgets };
+    if (kind === 'expense' && Object.prototype.hasOwnProperty.call(nextBudgets, catName)) {
+      delete nextBudgets[catName];
+    }
+    const nextSettings: UserSettings = {
+      ...settings,
+      [field]: nextList,
+      budgets: nextBudgets,
+    };
+    setSettings(nextSettings);
+    if (selectedCategory === catName) {
+      setSelectedCategory(null);
+    }
+    const activeUser = await ensureSignedIn();
+    if (activeUser) {
+      await persistSettings(activeUser, nextSettings);
+    }
+    showToast(`Removed category "${catName}"`);
+  }
+
+  async function handleAddAssetSubCategory(subName: string) {
+    const cleaned = subName.trim().slice(0, 40);
+    if (!cleaned) return;
+    const current = settings.customAssetSubCategories || [];
+    if (current.some((s) => s.toLowerCase() === cleaned.toLowerCase())) return;
+    const nextSettings: UserSettings = {
+      ...settings,
+      customAssetSubCategories: [...current, cleaned].slice(0, 40),
+    };
+    setSettings(nextSettings);
+    const activeUser = await ensureSignedIn();
+    if (activeUser) {
+      await persistSettings(activeUser, nextSettings);
+    }
+    showToast(`Added investment subcategory "${cleaned}"`);
   }
 
   async function handleAddExpense(data: {
@@ -1179,7 +1226,7 @@ export default function App() {
         merchant: data.merchant.trim().slice(0, 80),
         amount: Math.round(data.amount * 100) / 100,
         currency: txCur,
-        category: data.category.trim().slice(0, 40) || 'Other',
+        category: data.category.trim().slice(0, 40) || expenseCategories[0] || 'Other',
         paymentSource: data.paymentSource,
         paymentAccountId: (data.paymentAccountId || '').slice(0, 128),
         paymentAccountName: (data.paymentAccountName || '').slice(0, 80),
@@ -1218,19 +1265,32 @@ export default function App() {
     incomeType: string;
     amount: number;
     currency: Currency;
+    depositAccountType?: PaymentSource;
+    depositAccountId?: string;
+    depositAccountName?: string;
   }) {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
     try {
-      await addDoc(collection(db, 'incomes'), {
+      const payload: Record<string, unknown> = {
         ownerId: activeUser.uid,
-        name: data.name,
-        incomeType: data.incomeType,
-        amount: data.amount,
+        name: data.name.trim().slice(0, 80),
+        incomeType: data.incomeType.trim().slice(0, 40),
+        amount: Math.round(data.amount * 100) / 100,
         currency: data.currency,
         createdAt: serverTimestamp(),
-      });
-      showToast(`Added ${data.incomeType}: ${formatCurrency(data.amount, data.currency)}`);
+      };
+      if (data.depositAccountType) {
+        payload.depositAccountType = data.depositAccountType;
+        payload.depositAccountId = (data.depositAccountId || '').slice(0, 128);
+        payload.depositAccountName = (data.depositAccountName || '').slice(0, 80);
+      }
+      await addDoc(collection(db, 'incomes'), payload);
+      showToast(
+        `Added ${data.incomeType}: ${formatCurrency(data.amount, data.currency)}${
+          data.depositAccountName ? ` → ${data.depositAccountName}` : ''
+        }`
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'incomes');
     }
@@ -1238,12 +1298,31 @@ export default function App() {
 
   async function handleUpdateIncomeSource(
     id: string,
-    updates: { name: string; incomeType: string; amount: number; currency: Currency }
+    updates: {
+      name: string;
+      incomeType: string;
+      amount: number;
+      currency: Currency;
+      depositAccountType?: PaymentSource;
+      depositAccountId?: string;
+      depositAccountName?: string;
+    }
   ) {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
     try {
-      await updateDoc(doc(db, 'incomes', id), updates);
+      const payload: Record<string, unknown> = {
+        name: updates.name.trim().slice(0, 80),
+        incomeType: updates.incomeType.trim().slice(0, 40),
+        amount: Math.round(updates.amount * 100) / 100,
+        currency: updates.currency,
+      };
+      if (updates.depositAccountType) {
+        payload.depositAccountType = updates.depositAccountType;
+        payload.depositAccountId = (updates.depositAccountId || '').slice(0, 128);
+        payload.depositAccountName = (updates.depositAccountName || '').slice(0, 80);
+      }
+      await updateDoc(doc(db, 'incomes', id), payload);
       showToast(`Updated ${updates.name}`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `incomes/${id}`);
@@ -1266,6 +1345,7 @@ export default function App() {
   async function handleAddAsset(data: {
     name: string;
     assetType: string;
+    subCategory?: string;
     quantity: string;
     weightGrams: number;
     karat: string;
@@ -1283,7 +1363,20 @@ export default function App() {
     try {
       await addDoc(collection(db, 'assets'), {
         ownerId: activeUser.uid,
-        ...data,
+        name: data.name.trim().slice(0, 80),
+        assetType: data.assetType.trim().slice(0, 40),
+        subCategory: (data.subCategory || '').trim().slice(0, 40),
+        quantity: data.quantity.trim().slice(0, 40),
+        weightGrams: data.weightGrams,
+        karat: data.karat.trim().slice(0, 20),
+        value: data.value,
+        purchasePrice: data.purchasePrice,
+        purchaseDate: data.purchaseDate,
+        monthlyRevenue: data.monthlyRevenue,
+        monthlyExpense: data.monthlyExpense,
+        shareRatio: data.shareRatio,
+        currency: data.currency,
+        note: data.note.trim().slice(0, 200),
         createdAt: serverTimestamp(),
       });
       showToast(`Added ${data.assetType}: ${data.name}`);
@@ -1453,6 +1546,47 @@ export default function App() {
     }
   }
 
+  async function handlePayCardBalance(
+    cs: CardSummary,
+    payment: { paymentSource: PaymentSource; accountId?: string; accountName?: string }
+  ) {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    const payAmount = Math.round(cs.totalUsed * 100) / 100;
+    if (payAmount <= 0) {
+      showToast(`${cs.card.name} has no balance due`);
+      return;
+    }
+    const billCategory =
+      expenseCategories.find((c) => c.toLowerCase().includes('bill')) ||
+      expenseCategories[0] ||
+      'Other';
+    await handleAddExpense({
+      merchant: `Card Payment — ${cs.card.name}`,
+      amount: payAmount,
+      currency: cs.card.currency,
+      category: billCategory,
+      paymentSource: payment.paymentSource,
+      paymentAccountId: payment.accountId,
+      paymentAccountName: payment.accountName,
+      date: getTodayIso(),
+      note: `Credit card statement paid for ${cs.card.name}`,
+      source: 'bill',
+    });
+    if (cs.card.openingBalance > 0) {
+      try {
+        await updateDoc(doc(db, 'cards', cs.card.id), { openingBalance: 0 });
+      } catch (err) {
+        console.warn('Could not clear card opening balance:', err);
+      }
+    }
+    showToast(
+      `Paid ${formatCurrency(payAmount, cs.card.currency)} toward ${cs.card.name}${
+        payment.accountName ? ` from ${payment.accountName}` : ''
+      }`
+    );
+  }
+
   async function handleAddBill(data: {
     name: string;
     billType: string;
@@ -1461,13 +1595,23 @@ export default function App() {
     frequency: BillFrequency;
     nextDueDate: string;
     paymentSource: PaymentSource;
+    paymentAccountId?: string;
+    paymentAccountName?: string;
   }) {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
     try {
       await addDoc(collection(db, 'bills'), {
         ownerId: activeUser.uid,
-        ...data,
+        name: data.name.trim().slice(0, 80),
+        billType: data.billType.trim().slice(0, 40),
+        amount: Math.round(data.amount * 100) / 100,
+        currency: data.currency,
+        frequency: data.frequency,
+        nextDueDate: data.nextDueDate,
+        paymentSource: data.paymentSource,
+        paymentAccountId: (data.paymentAccountId || '').slice(0, 128),
+        paymentAccountName: (data.paymentAccountName || '').slice(0, 80),
         active: true,
         createdAt: serverTimestamp(),
       });
@@ -1477,13 +1621,53 @@ export default function App() {
     }
   }
 
+  async function handleUpdateBill(
+    id: string,
+    updates: {
+      name: string;
+      billType: string;
+      amount: number;
+      currency: Currency;
+      frequency: BillFrequency;
+      nextDueDate: string;
+      paymentSource: PaymentSource;
+      paymentAccountId?: string;
+      paymentAccountName?: string;
+    }
+  ) {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      await updateDoc(doc(db, 'bills', id), {
+        name: updates.name.trim().slice(0, 80),
+        billType: updates.billType.trim().slice(0, 40),
+        amount: Math.round(updates.amount * 100) / 100,
+        currency: updates.currency,
+        frequency: updates.frequency,
+        nextDueDate: updates.nextDueDate,
+        paymentSource: updates.paymentSource,
+        paymentAccountId: (updates.paymentAccountId || '').slice(0, 128),
+        paymentAccountName: (updates.paymentAccountName || '').slice(0, 80),
+      });
+      showToast(`Updated bill: ${updates.name}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `bills/${id}`);
+    }
+  }
+
   async function handleRecordBillPaid(bill: RecurringBillRecord) {
+    const subCategory =
+      expenseCategories.find((c) => c.toLowerCase().includes('sub')) ||
+      expenseCategories[0] ||
+      'Subscriptions';
     await handleAddExpense({
       merchant: bill.name,
       amount: bill.amount,
       currency: bill.currency,
-      category: 'Subscriptions',
+      category: subCategory,
       paymentSource: bill.paymentSource,
+      paymentAccountId: bill.paymentAccountId,
+      paymentAccountName: bill.paymentAccountName,
       date: getTodayIso(),
       note: `${bill.billType} (${bill.frequency}) bill paid`,
       source: 'bill',
@@ -1526,13 +1710,44 @@ export default function App() {
     }
   }
 
-  async function handleToggleDebtStatus(debt: DebtLedgerRecord) {
+  async function handleToggleDebtStatus(
+    debt: DebtLedgerRecord,
+    settlement?: {
+      paymentSource: PaymentSource;
+      accountId?: string;
+      accountName?: string;
+    }
+  ) {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
     const nextStatus = debt.status === 'open' ? 'settled' : 'open';
     try {
-      await updateDoc(doc(db, 'debts', debt.id), { status: nextStatus });
-      showToast(nextStatus === 'settled' ? `Marked ${debt.personName} settled` : `Reopened ${debt.personName}`);
+      if (nextStatus === 'settled') {
+        const updatePayload: Record<string, unknown> = { status: 'settled' };
+        if (settlement?.paymentSource) {
+          updatePayload.settledPaymentSource = settlement.paymentSource;
+          updatePayload.settledAccountId = (settlement.accountId || '').slice(0, 128);
+          updatePayload.settledAccountName = (settlement.accountName || '').slice(0, 80);
+        }
+        await updateDoc(doc(db, 'debts', debt.id), updatePayload);
+        showToast(
+          `Marked ${debt.personName} ${debt.kind === 'payable' ? 'paid' : 'received'}${
+            settlement?.accountName
+              ? ` (${settlement.accountName})`
+              : settlement?.paymentSource
+              ? ` (${settlement.paymentSource})`
+              : ''
+          }`
+        );
+      } else {
+        await updateDoc(doc(db, 'debts', debt.id), {
+          status: 'open',
+          settledPaymentSource: deleteField(),
+          settledAccountId: deleteField(),
+          settledAccountName: deleteField(),
+        });
+        showToast(`Reopened ${debt.personName}`);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `debts/${debt.id}`);
     }
@@ -1555,21 +1770,46 @@ export default function App() {
     title: string;
     currentAmount: number;
     targetAmount: number;
+    currency?: Currency;
   }) {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
+    const goalCur = normalizeCurrencyCode(data.currency, currency);
     try {
       await addDoc(collection(db, 'trackers'), {
         ownerId: activeUser.uid,
         title: data.title.trim().slice(0, 60),
-        currentAmount: data.currentAmount,
-        targetAmount: data.targetAmount,
-        currency,
+        currentAmount: Math.max(0, Math.round(data.currentAmount * 100) / 100),
+        targetAmount: Math.max(1, Math.round(data.targetAmount * 100) / 100),
+        currency: goalCur,
         createdAt: serverTimestamp(),
       });
-      showToast(`Added tracker: ${data.title}`);
+      showToast(`Added ${goalCur} goal: ${data.title}`);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'trackers');
+    }
+  }
+
+  async function handleUpdateCustomTracker(
+    id: string,
+    updates: { title: string; currentAmount: number; targetAmount: number; currency: Currency }
+  ) {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      await updateDoc(doc(db, 'trackers', id), {
+        title: updates.title.trim().slice(0, 60),
+        currentAmount: Math.max(0, Math.round(updates.currentAmount * 100) / 100),
+        targetAmount: Math.max(1, Math.round(updates.targetAmount * 100) / 100),
+        currency: normalizeCurrencyCode(updates.currency, currency),
+      });
+      showToast(
+        updates.currentAmount >= updates.targetAmount
+          ? `Goal achieved: ${updates.title}`
+          : `Updated goal: ${updates.title}`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `trackers/${id}`);
     }
   }
 
@@ -1855,6 +2095,7 @@ export default function App() {
     { id: 'payables', label: 'Deadlines', icon: Scale },
     { id: 'investments', label: 'Investments', icon: Coins },
     { id: 'bills', label: 'Bills & Subs', icon: CalendarClock },
+    { id: 'goals', label: 'Goals', icon: Target },
   ];
 
   function openNoraAssistant() {
@@ -2012,7 +2253,7 @@ export default function App() {
               }`}
             >
               <Upload className="h-4 w-4 shrink-0" />
-              {!isRailCollapsed && <span>Import &amp; Goals</span>}
+              {!isRailCollapsed && <span>Import &amp; Simulator</span>}
             </button>
 
             <button
@@ -2079,18 +2320,6 @@ export default function App() {
 
         {/* Bottom Utility Actions */}
         <div className="space-y-1 border-t border-slate-100 pt-3">
-          <button
-            type="button"
-            disabled={isSeeding}
-            title={isRailCollapsed ? 'Load Sample Data' : undefined}
-            onClick={handleLoadSampleMonth}
-            className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 ${
-              isRailCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
-            }`}
-          >
-            <Database className="h-4 w-4 shrink-0" />
-            {!isRailCollapsed && <span>{isSeeding ? 'Loading...' : 'Load Sample Data'}</span>}
-          </button>
           <button
             type="button"
             title={isRailCollapsed ? 'Sign Out' : undefined}
@@ -2161,7 +2390,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right: Currency Switcher, Search, Privacy Mask, + Quick Add, Avatar & Sign Out */}
+            {/* Right: Currency Switcher, Search, Privacy Mask, + Quick Add Exp, Avatar & Sign Out */}
             <div className="flex flex-wrap items-center gap-2">
               {/* Currency Switcher */}
               <div
@@ -2197,8 +2426,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsCurrencyModalOpen(true)}
-                  title="Add Currency or Use Region Default"
-                  aria-label="Add Currency"
+                  title="Add or Remove Currencies"
+                  aria-label="Add or Remove Currencies"
                   className="inline-flex shrink-0 items-center justify-center rounded-lg px-1.5 py-1 text-indigo-600 transition hover:bg-indigo-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -2233,7 +2462,7 @@ export default function App() {
                 {privacyMasked ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
               </button>
 
-              {/* + Quick Add Primary CTA */}
+              {/* + Quick Add Exp Primary CTA */}
               <button
                 type="button"
                 id="header-quick-add-btn"
@@ -2241,7 +2470,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-indigo-700"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Quick Add</span>
+                <span>Quick Add Exp</span>
               </button>
 
               {/* User Avatar */}
@@ -2304,7 +2533,7 @@ export default function App() {
           </div>
         )}
 
-        {/* First-Time Empty Workspace Quick-Start Banner */}
+        {/* First-Time Empty Workspace Quick-Start Banner (clean, no sample data) */}
         {user && activeTransactions.length === 0 && activeIncomes.length === 0 && (
           <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6">
             <div className="cp-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
@@ -2313,26 +2542,33 @@ export default function App() {
                   Your private workspace is ready
                 </p>
                 <p className="text-xs text-slate-500">
-                  Load sample AED &amp; INR banks, credit cards, payables, Gold &amp; property data in one click — or log your first expense.
+                  Start clean by adding your bank accounts, credit cards, monthly income, or first expense.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={isSeeding}
-                  onClick={handleLoadSampleMonth}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  onClick={() => setIsAddModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
-                  <Database className="h-3.5 w-3.5" />
-                  {isSeeding ? 'Loading...' : 'Load Sample Month'}
+                  <Plus className="h-3.5 w-3.5" />
+                  Quick Add Exp
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(true)}
+                  onClick={() => setActiveView('expenses')}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Quick Add Expense
+                  Add Income
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('modes')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <CreditCard className="h-3.5 w-3.5" />
+                  Add Bank / Card
                 </button>
               </div>
             </div>
@@ -2358,6 +2594,7 @@ export default function App() {
               enabledCurrencies={enabledCurrencies}
               privacyMasked={privacyMasked}
               onOpenAddCurrency={() => setIsCurrencyModalOpen(true)}
+              onRemoveCurrency={handleRemoveCurrency}
               onOpenToolsDrawer={() => setIsToolsDrawerOpen(true)}
               searchQuery={searchQuery}
               settings={effectiveSettings}
@@ -2368,9 +2605,12 @@ export default function App() {
               bills={activeBills}
               debts={activeDebts}
               trackers={activeTrackers}
+              allBankSummaries={allBankSummaries}
+              allCardSummaries={allCardSummaries}
               messages={activeMessages}
               isSendingNora={isSendingNora}
               existingTransactionIds={existingTransactionIds}
+              expenseCategories={expenseCategories}
               incomeCategories={incomeCategories}
               assetCategories={assetCategories}
               selectedCategory={selectedCategory}
@@ -2391,11 +2631,16 @@ export default function App() {
               onNavigateView={setActiveView}
               onOpenAddModal={() => setIsAddModalOpen(true)}
               onDeleteTransaction={handleDeleteTransaction}
+              onUpdateBudgets={handleUpdateBudgets}
+              onAddExpenseCategory={(name) => handleAddCustomCategory('expense', name)}
+              onRenameCategory={handleRenameCategory}
+              onDeleteCategory={handleDeleteCategory}
               onAddIncomeCategory={(name) => handleAddCustomCategory('income', name)}
               onAddIncomeSource={handleAddIncomeSource}
               onUpdateIncomeSource={handleUpdateIncomeSource}
               onDeleteIncomeSource={handleDeleteIncomeSource}
               onAddAssetCategory={(name) => handleAddCustomCategory('asset', name)}
+              onAddAssetSubCategory={handleAddAssetSubCategory}
               onAddAsset={handleAddAsset}
               onUpdateAsset={handleUpdateAsset}
               onDeleteAsset={handleDeleteAsset}
@@ -2405,12 +2650,16 @@ export default function App() {
               onAddCard={handleAddCard}
               onUpdateCard={handleUpdateCard}
               onDeleteCard={handleDeleteCard}
+              onPayCardBalance={handlePayCardBalance}
               onAddBill={handleAddBill}
+              onUpdateBill={handleUpdateBill}
               onRecordBillPaid={handleRecordBillPaid}
               onDeleteBill={handleDeleteBill}
               onAddDebt={handleAddDebt}
               onToggleDebtStatus={handleToggleDebtStatus}
               onDeleteDebt={handleDeleteDebt}
+              onAddTracker={handleAddCustomTracker}
+              onUpdateTracker={handleUpdateCustomTracker}
               onDeleteTracker={handleDeleteTracker}
               onToggleFeature={handleToggleFeature}
               onOpenCustomize={() => setIsCustomizeOpen(true)}
@@ -2498,17 +2747,19 @@ export default function App() {
             className="flex min-h-[44px] flex-col items-center justify-center rounded-xl bg-indigo-600 text-[10px] font-bold text-white shadow-2xs"
           >
             <Plus className="mb-0.5 h-4 w-4" />
-            Add
+            Add Exp
           </button>
           <button
             type="button"
-            onClick={() => setActiveView('payables')}
+            onClick={() => setActiveView('goals')}
             className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl text-[10px] font-semibold ${
-              activeView === 'payables' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500'
+              activeView === 'goals' || activeView === 'payables'
+                ? 'bg-indigo-50 text-indigo-700'
+                : 'text-slate-500'
             }`}
           >
-            <Scale className="mb-0.5 h-4 w-4" />
-            Deadlines
+            <Target className="mb-0.5 h-4 w-4" />
+            Goals
           </button>
           <button
             type="button"
@@ -2540,6 +2791,7 @@ export default function App() {
         enabledCurrencies={enabledCurrencies}
         onClose={() => setIsCurrencyModalOpen(false)}
         onAddCurrency={handleAddCurrency}
+        onRemoveCurrency={handleRemoveCurrency}
       />
 
       <ToolsDrawer
@@ -2564,6 +2816,8 @@ export default function App() {
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onAddCategory={(name) => handleAddCustomCategory('expense', name)}
+        onRenameCategory={(oldName, newName) => handleRenameCategory('expense', oldName, newName)}
+        onDeleteCategory={(name) => handleDeleteCategory('expense', name)}
         onQuickAddCard={handleAddCard}
         onQuickAddBank={handleAddBank}
         onSubmit={async (data) => {

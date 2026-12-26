@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Building, CreditCard, Plus, X } from 'lucide-react';
+import { Building, CreditCard, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   BANK_ACCOUNT_TYPES,
   PAYMENT_SOURCES,
@@ -21,6 +21,8 @@ interface ExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddCategory: (name: string) => Promise<void>;
+  onRenameCategory?: (oldName: string, newName: string) => Promise<void>;
+  onDeleteCategory?: (name: string) => Promise<void>;
   onQuickAddCard: (data: {
     name: string;
     creditLimit: number;
@@ -56,6 +58,8 @@ export function ExpenseModal({
   isOpen,
   onClose,
   onAddCategory,
+  onRenameCategory,
+  onDeleteCategory,
   onQuickAddCard,
   onQuickAddBank,
   onSubmit,
@@ -63,9 +67,12 @@ export function ExpenseModal({
   const [txCurrency, setTxCurrency] = useState<Currency>(currency);
   const [merchant, setMerchant] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState<string>(categories[0] || 'Dining');
+  const [category, setCategory] = useState<string>(categories[0] || 'Groceries');
   const [showNewCat, setShowNewCat] = useState(false);
   const [newCatDraft, setNewCatDraft] = useState('');
+  const [showManageCats, setShowManageCats] = useState(false);
+  const [editingCat, setEditingCat] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const [paymentSource, setPaymentSource] = useState<PaymentSource>('Bank');
   const [selectedCardId, setSelectedCardId] = useState<string>('');
@@ -77,10 +84,10 @@ export function ExpenseModal({
   const [quickCardLimit, setQuickCardLimit] = useState('');
   const [quickCardDueDay, setQuickCardDueDay] = useState('15');
 
-  // Quick add bank
+  // Quick add bank / debit card
   const [showQuickBank, setShowQuickBank] = useState(false);
   const [quickBankName, setQuickBankName] = useState('');
-  const [quickBankType, setQuickBankType] = useState<BankAccountType>('Salary');
+  const [quickBankType, setQuickBankType] = useState<BankAccountType>('Debit Card');
   const [quickBankBal, setQuickBankBal] = useState('');
 
   const [date, setDate] = useState(getTodayIso());
@@ -110,6 +117,10 @@ export function ExpenseModal({
 
   if (!isOpen) return null;
 
+  const selectableCategories = Array.from(
+    new Set([...categories, ...(category ? [category] : [])])
+  );
+
   async function handleAddCustomCategory() {
     const cleaned = newCatDraft.trim().slice(0, 40);
     if (!cleaned) return;
@@ -117,6 +128,18 @@ export function ExpenseModal({
     setCategory(cleaned);
     setNewCatDraft('');
     setShowNewCat(false);
+  }
+
+  async function handleRenameCategorySubmit(oldName: string) {
+    const cleaned = renameDraft.trim().slice(0, 40);
+    if (!cleaned || cleaned === oldName || !onRenameCategory) {
+      setEditingCat(null);
+      return;
+    }
+    await onRenameCategory(oldName, cleaned);
+    if (category === oldName) setCategory(cleaned);
+    setEditingCat(null);
+    setRenameDraft('');
   }
 
   async function handleSaveQuickCard() {
@@ -145,7 +168,7 @@ export function ExpenseModal({
     const bankName = quickBankName.trim().slice(0, 80);
     const openingBalance = Math.max(0, Number(quickBankBal || 0));
     if (!bankName) {
-      setError('Enter a bank account name.');
+      setError('Enter a bank or debit card account name.');
       return;
     }
     const newId = await onQuickAddBank({
@@ -167,11 +190,21 @@ export function ExpenseModal({
     const trimmedMerchant = merchant.trim().slice(0, 80);
     const numericAmount = Number(amount);
 
+    // If user typed a new category without clicking "Add", use & save it automatically
+    let chosenCategory = category.trim().slice(0, 40);
+    if (showNewCat && newCatDraft.trim()) {
+      chosenCategory = newCatDraft.trim().slice(0, 40);
+      await onAddCategory(chosenCategory);
+      setCategory(chosenCategory);
+      setNewCatDraft('');
+      setShowNewCat(false);
+    }
+
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 100000000) {
       setError('Enter a valid amount greater than zero.');
       return;
     }
-    if (!category.trim() || category.trim().length > 40) {
+    if (!chosenCategory || chosenCategory.length > 40) {
       setError('Choose or add an expense category.');
       return;
     }
@@ -198,7 +231,7 @@ export function ExpenseModal({
         merchant: trimmedMerchant,
         amount: Math.round(numericAmount * 100) / 100,
         currency: txCurrency,
-        category: category.trim().slice(0, 40),
+        category: chosenCategory,
         paymentSource,
         paymentAccountId: accountId,
         paymentAccountName: accountName,
@@ -218,7 +251,7 @@ export function ExpenseModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-expense-title"
@@ -226,11 +259,11 @@ export function ExpenseModal({
       <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 id="add-expense-title" className="text-lg font-bold text-slate-900">
-              Add Expense
+            <h2 id="add-expense-title" className="font-display text-lg font-bold text-slate-900">
+              Quick Add Expense
             </h2>
             <p className="text-xs text-slate-500">
-              Choose category, optional merchant, and exact Bank Account or Credit Card.
+              Pick or create your own category and exact Bank, Debit Card, Credit Card, or Cash.
             </p>
           </div>
           <button
@@ -251,7 +284,7 @@ export function ExpenseModal({
               <select
                 value={txCurrency}
                 onChange={(e) => setTxCurrency(e.target.value as Currency)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-[#525CEB]"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-600"
               >
                 {Array.from(new Set([currency, ...enabledCurrencies])).map((c) => (
                   <option key={c} value={c}>
@@ -271,31 +304,49 @@ export function ExpenseModal({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder={txCurrency === 'INR' ? '450' : '65.00'}
-                className="tabular-nums w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#525CEB] focus:ring-2 focus:ring-[#525CEB]/15"
+                className="tabular-nums w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/15"
                 required
               />
             </div>
           </div>
 
-          {/* Category + Add Custom Category */}
+          {/* Category + Add / Modify Custom Categories */}
           <div>
-            <div className="mb-1 flex items-center justify-between">
+            <div className="mb-1 flex items-center justify-between gap-2">
               <label className="text-xs font-semibold text-slate-700">Category</label>
-              <button
-                type="button"
-                onClick={() => setShowNewCat((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#525CEB] hover:underline"
-              >
-                <Plus className="h-3 w-3" />
-                Add Category
-              </button>
+              <div className="flex items-center gap-2.5">
+                {onRenameCategory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowManageCats((v) => !v);
+                      setShowNewCat(false);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-indigo-600"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Modify
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewCat((v) => !v);
+                    setShowManageCats(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add Category
+                </button>
+              </div>
             </div>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#525CEB]"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-600"
             >
-              {categories.map((c) => (
+              {selectableCategories.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -309,16 +360,78 @@ export function ExpenseModal({
                   value={newCatDraft}
                   onChange={(e) => setNewCatDraft(e.target.value)}
                   maxLength={40}
-                  placeholder="e.g., Medical, Education, Family"
-                  className="flex-1 rounded-xl border border-indigo-200 bg-[#F5F6FF] px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#525CEB]"
+                  placeholder="e.g., Medical, Kids School, Travel"
+                  className="flex-1 rounded-xl border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-600"
                 />
                 <button
                   type="button"
-                  onClick={handleAddCustomCategory}
-                  className="rounded-xl bg-[#525CEB] px-3 py-2 text-xs font-semibold text-white hover:bg-[#434CD8]"
+                  onClick={() => void handleAddCustomCategory()}
+                  className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
                   Add
                 </button>
+              </div>
+            )}
+
+            {showManageCats && (
+              <div className="mt-2 max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  Rename or delete expense categories
+                </p>
+                {selectableCategories.map((cat) => (
+                  <div
+                    key={cat}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs ring-1 ring-slate-200/70"
+                  >
+                    {editingCat === cat ? (
+                      <div className="flex flex-1 items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          maxLength={40}
+                          className="flex-1 rounded border border-indigo-300 px-2 py-0.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleRenameCategorySubmit(cat)}
+                          className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="font-medium text-slate-800">{cat}</span>
+                        <div className="flex items-center gap-1">
+                          {onRenameCategory && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCat(cat);
+                                setRenameDraft(cat);
+                              }}
+                              className="rounded p-1 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
+                              title={`Rename ${cat}`}
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
+                          {onDeleteCategory && (
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteCategory(cat)}
+                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title={`Delete custom category ${cat}`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -334,11 +447,11 @@ export function ExpenseModal({
               onChange={(e) => setMerchant(e.target.value)}
               maxLength={80}
               placeholder="Leave blank to track by category only"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#525CEB] focus:ring-2 focus:ring-[#525CEB]/15"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/15"
             />
           </div>
 
-          {/* Paid From + Specific Bank OR Specific Credit Card Dropdown */}
+          {/* Paid From + Specific Bank/Debit Card OR Specific Credit Card Dropdown */}
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">Paid From</label>
             <div className="flex flex-wrap gap-1.5">
@@ -351,7 +464,7 @@ export function ExpenseModal({
                     onClick={() => setPaymentSource(src)}
                     className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                       active
-                        ? 'border-[#525CEB] bg-[#525CEB] text-white shadow-2xs'
+                        ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-white'
                     }`}
                   >
@@ -361,13 +474,13 @@ export function ExpenseModal({
               })}
             </div>
 
-            {/* Multiple Bank Accounts Sub-Dropdown */}
+            {/* Multiple Bank / Debit Card / Savings Sub-Dropdown */}
             {(paymentSource === 'Bank' || paymentSource === 'Savings') && (
               <div className="mt-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3">
                 <div className="mb-1.5 flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
                     <Building className="h-3.5 w-3.5" />
-                    Select Bank Account ({txCurrency})
+                    Select Bank / Debit Card ({txCurrency})
                   </span>
                   <button
                     type="button"
@@ -375,7 +488,7 @@ export function ExpenseModal({
                     className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700 hover:underline"
                   >
                     <Plus className="h-3 w-3" />
-                    New Bank
+                    New Bank / Debit
                   </button>
                 </div>
 

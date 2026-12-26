@@ -59,22 +59,44 @@ interface IncomeSourcesPanelProps {
   showAllCurrencies: boolean;
   incomes: IncomeSourceRecord[];
   incomeCategories: string[];
+  bankSummaries?: BankSummary[];
   multiCurrency: MultiCurrencyTotals;
   canHide: boolean;
   onHide: () => Promise<void>;
   onAddCategory: (name: string) => Promise<void>;
+  onRenameCategory?: (oldName: string, newName: string) => Promise<void>;
+  onDeleteCategory?: (name: string) => Promise<void>;
+  onQuickAddBank?: (data: {
+    bankName: string;
+    accountType: BankAccountType;
+    openingBalance: number;
+    currency: Currency;
+  }) => Promise<string | null>;
   onAddIncome: (data: {
     name: string;
     incomeType: string;
     amount: number;
     currency: Currency;
+    depositAccountType?: PaymentSource;
+    depositAccountId?: string;
+    depositAccountName?: string;
   }) => Promise<void>;
   onUpdateIncome: (
     id: string,
-    updates: { name: string; incomeType: string; amount: number; currency: Currency }
+    updates: {
+      name: string;
+      incomeType: string;
+      amount: number;
+      currency: Currency;
+      depositAccountType?: PaymentSource;
+      depositAccountId?: string;
+      depositAccountName?: string;
+    }
   ) => Promise<void>;
   onDeleteIncome: (id: string) => Promise<void>;
 }
+
+const INCOME_DEPOSIT_MODES: PaymentSource[] = ['Bank', 'Savings', 'Cash'];
 
 export function IncomeSourcesPanel({
   currency,
@@ -82,10 +104,14 @@ export function IncomeSourcesPanel({
   showAllCurrencies,
   incomes,
   incomeCategories,
+  bankSummaries = [],
   multiCurrency,
   canHide,
   onHide,
   onAddCategory,
+  onRenameCategory,
+  onDeleteCategory,
+  onQuickAddBank,
   onAddIncome,
   onUpdateIncome,
   onDeleteIncome,
@@ -96,13 +122,27 @@ export function IncomeSourcesPanel({
   const [incomeType, setIncomeType] = useState<string>(incomeCategories[0] || 'Salary');
   const [amount, setAmount] = useState('');
   const [incCurrency, setIncCurrency] = useState<Currency>(currency);
+  const [depositMode, setDepositMode] = useState<PaymentSource>('Bank');
+  const [depositBankId, setDepositBankId] = useState<string>('');
+  const [showQuickBank, setShowQuickBank] = useState(false);
+  const [quickBankName, setQuickBankName] = useState('');
+  const [quickBankType, setQuickBankType] = useState<BankAccountType>('Salary');
+  const [quickBankBal, setQuickBankBal] = useState('');
   const [showNewCat, setShowNewCat] = useState(false);
   const [newCatDraft, setNewCatDraft] = useState('');
+  const [showManageCats, setShowManageCats] = useState(false);
+  const [editingCat, setEditingCat] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const [saving, setSaving] = useState(false);
 
   const visibleIncomes = showAllCurrencies
     ? incomes
     : incomes.filter((i) => i.currency === currency);
+
+  const matchingBanks = bankSummaries.filter((bs) => bs.bank.currency === incCurrency);
+  const selectableCategories = Array.from(
+    new Set([...incomeCategories, ...(incomeType ? [incomeType] : [])])
+  );
 
   function resetForm() {
     setEditingId(null);
@@ -110,6 +150,9 @@ export function IncomeSourcesPanel({
     setIncomeType(incomeCategories[0] || 'Salary');
     setAmount('');
     setIncCurrency(currency);
+    setDepositMode('Bank');
+    setDepositBankId('');
+    setShowQuickBank(false);
   }
 
   function startEdit(inc: IncomeSourceRecord) {
@@ -118,6 +161,8 @@ export function IncomeSourcesPanel({
     setIncomeType(inc.incomeType);
     setAmount(String(inc.amount));
     setIncCurrency(inc.currency);
+    setDepositMode(inc.depositAccountType || 'Bank');
+    setDepositBankId(inc.depositAccountId || '');
     setShowForm(true);
   }
 
@@ -130,18 +175,70 @@ export function IncomeSourcesPanel({
     setShowNewCat(false);
   }
 
+  async function handleRenameCatSubmit(oldName: string) {
+    const cleaned = renameDraft.trim().slice(0, 40);
+    if (!cleaned || cleaned === oldName || !onRenameCategory) {
+      setEditingCat(null);
+      return;
+    }
+    await onRenameCategory(oldName, cleaned);
+    if (incomeType === oldName) setIncomeType(cleaned);
+    setEditingCat(null);
+    setRenameDraft('');
+  }
+
+  async function handleSaveQuickBank() {
+    if (!onQuickAddBank) return;
+    const bankName = quickBankName.trim().slice(0, 80);
+    if (!bankName) return;
+    const newId = await onQuickAddBank({
+      bankName,
+      accountType: quickBankType,
+      openingBalance: Math.max(0, Number(quickBankBal || 0)),
+      currency: incCurrency,
+    });
+    if (newId) setDepositBankId(newId);
+    setQuickBankName('');
+    setQuickBankBal('');
+    setShowQuickBank(false);
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = name.trim().slice(0, 80);
     const num = Number(amount);
     if (!trimmed || !Number.isFinite(num) || num <= 0) return;
+
+    let chosenType = incomeType.trim().slice(0, 40) || 'Salary';
+    if (showNewCat && newCatDraft.trim()) {
+      chosenType = newCatDraft.trim().slice(0, 40);
+      await onAddCategory(chosenType);
+      setIncomeType(chosenType);
+      setNewCatDraft('');
+      setShowNewCat(false);
+    }
+
+    let accountId = '';
+    let accountName = '';
+    if (depositMode === 'Bank' || depositMode === 'Savings') {
+      const chosen =
+        matchingBanks.find((b) => b.bank.id === depositBankId)?.bank || matchingBanks[0]?.bank;
+      if (chosen) {
+        accountId = chosen.id;
+        accountName = chosen.bankName;
+      }
+    }
+
     try {
       setSaving(true);
       const payload = {
         name: trimmed,
-        incomeType: incomeType.trim().slice(0, 40) || 'Other',
+        incomeType: chosenType,
         amount: Math.round(num * 100) / 100,
         currency: incCurrency,
+        depositAccountType: depositMode,
+        depositAccountId: accountId,
+        depositAccountName: accountName,
       };
       if (editingId) {
         await onUpdateIncome(editingId, payload);
@@ -155,18 +252,24 @@ export function IncomeSourcesPanel({
     }
   }
 
+  const earnedByCurrencyLine = (multiCurrency.byCurrency || [])
+    .filter((row) => row.income > 0 || (enabledCurrencies || []).includes(row.code))
+    .map((row) => `${formatCurrency(row.income, row.code)}`)
+    .join(' · ');
+
   return (
-    <section className="rounded-2xl border border-[#E6E9F4] bg-white p-5 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+    <section className="cp-surface rounded-2xl p-5">
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#525CEB]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
             <Briefcase className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900">Multiple Monthly Income Sources</h2>
+            <h2 className="font-display text-sm font-bold text-slate-900">
+              Monthly Income Sources
+            </h2>
             <p className="tabular-nums text-xs text-slate-500">
-              Earned: <span className="font-bold text-slate-800">{formatCurrency(multiCurrency.aedIncome, 'AED')}</span>{' '}
-              + <span className="font-bold text-slate-800">{formatCurrency(multiCurrency.inrIncome, 'INR')}</span>
+              {earnedByCurrencyLine || `${formatCurrency(multiCurrency.aedIncome, 'AED')}`}
             </p>
           </div>
         </div>
@@ -177,7 +280,7 @@ export function IncomeSourcesPanel({
               if (showForm && editingId) resetForm();
               else setShowForm((v) => !v);
             }}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#525CEB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#434CD8]"
+            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-3.5 w-3.5" />
             {showForm ? 'Close' : 'Add Income'}
@@ -198,20 +301,38 @@ export function IncomeSourcesPanel({
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="mb-4 space-y-2.5 rounded-xl border border-indigo-200 bg-[#F5F6FF] p-3.5"
+          className="mb-4 space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#434CD8]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-indigo-800">
               {editingId ? 'Edit Income Source' : 'Add New Income Source'}
             </span>
-            <button
-              type="button"
-              onClick={() => setShowNewCat((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#525CEB] hover:underline"
-            >
-              <Plus className="h-3 w-3" />
-              Add Income Category
-            </button>
+            <div className="flex items-center gap-3">
+              {onRenameCategory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowManageCats((v) => !v);
+                    setShowNewCat(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-indigo-700"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Modify Categories
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewCat((v) => !v);
+                  setShowManageCats(false);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+              >
+                <Plus className="h-3 w-3" />
+                Add Income Category
+              </button>
+            </div>
           </div>
 
           {showNewCat && (
@@ -221,16 +342,76 @@ export function IncomeSourcesPanel({
                 value={newCatDraft}
                 onChange={(e) => setNewCatDraft(e.target.value)}
                 maxLength={40}
-                placeholder="e.g., Hotel Profit, Bonus, Royalty, Dividend"
+                placeholder="e.g., Hotel Profit, Bonus, Consulting, Dividend"
                 className="flex-1 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs"
               />
               <button
                 type="button"
-                onClick={handleCreateCat}
-                className="rounded-lg bg-[#525CEB] px-3 py-1.5 text-xs font-semibold text-white"
+                onClick={() => void handleCreateCat()}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white"
               >
                 Add
               </button>
+            </div>
+          )}
+
+          {showManageCats && (
+            <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2.5">
+              <p className="text-[10px] font-semibold uppercase text-slate-400">
+                Rename or delete income categories
+              </p>
+              {selectableCategories.map((cat) => (
+                <div
+                  key={cat}
+                  className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 text-xs"
+                >
+                  {editingCat === cat ? (
+                    <div className="flex flex-1 items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        maxLength={40}
+                        className="flex-1 rounded border border-indigo-300 bg-white px-2 py-0.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleRenameCatSubmit(cat)}
+                        className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="font-medium text-slate-800">{cat}</span>
+                      <div className="flex items-center gap-1">
+                        {onRenameCategory && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCat(cat);
+                              setRenameDraft(cat);
+                            }}
+                            className="rounded p-1 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        )}
+                        {onDeleteCategory && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteCategory(cat)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 
@@ -256,7 +437,7 @@ export function IncomeSourcesPanel({
               onChange={(e) => setIncomeType(e.target.value)}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs sm:col-span-3"
             >
-              {incomeCategories.map((c) => (
+              {selectableCategories.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -274,6 +455,103 @@ export function IncomeSourcesPanel({
             />
           </div>
 
+          {/* Deposit Destination Account (Bank / Debit Card / Savings / Cash) */}
+          <div className="rounded-xl border border-emerald-200/80 bg-white p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-emerald-900">
+                Deposit into Account ({incCurrency})
+              </span>
+              <div className="flex items-center gap-1.5">
+                {INCOME_DEPOSIT_MODES.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setDepositMode(m)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      depositMode === m
+                        ? 'bg-emerald-600 text-white'
+                        : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(depositMode === 'Bank' || depositMode === 'Savings') && (
+              <div className="mt-2.5 space-y-2">
+                <div className="flex items-center gap-2">
+                  <select
+                    value={depositBankId || matchingBanks[0]?.bank.id || ''}
+                    onChange={(e) => setDepositBankId(e.target.value)}
+                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                  >
+                    {matchingBanks.length === 0 ? (
+                      <option value="">No {incCurrency} bank/debit account yet</option>
+                    ) : (
+                      matchingBanks.map((bs) => (
+                        <option key={bs.bank.id} value={bs.bank.id}>
+                          {bs.bank.bankName} ({bs.bank.accountType}) · Bal:{' '}
+                          {formatCurrency(bs.currentBalance, bs.bank.currency)}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  {onQuickAddBank && (
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickBank((v) => !v)}
+                      className="shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      + New Bank / Debit
+                    </button>
+                  )}
+                </div>
+
+                {showQuickBank && (
+                  <div className="grid grid-cols-1 gap-2 rounded-lg border border-emerald-200 bg-emerald-50/40 p-2.5 sm:grid-cols-12">
+                    <input
+                      type="text"
+                      value={quickBankName}
+                      onChange={(e) => setQuickBankName(e.target.value)}
+                      maxLength={80}
+                      placeholder="Bank or Debit Card name"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-5"
+                    />
+                    <select
+                      value={quickBankType}
+                      onChange={(e) => setQuickBankType(e.target.value as BankAccountType)}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs sm:col-span-3"
+                    >
+                      {BANK_ACCOUNT_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={quickBankBal}
+                      onChange={(e) => setQuickBankBal(e.target.value)}
+                      placeholder="Opening bal"
+                      className="tabular-nums rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs sm:col-span-2"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveQuickBank()}
+                      className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white sm:col-span-2"
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -288,7 +566,7 @@ export function IncomeSourcesPanel({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#525CEB] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#434CD8]"
+              className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
             >
               {saving ? 'Saving...' : editingId ? 'Update Income' : 'Save Income'}
             </button>
@@ -305,11 +583,11 @@ export function IncomeSourcesPanel({
           {visibleIncomes.map((inc) => (
             <div
               key={inc.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[#E6E9F4] bg-gradient-to-b from-white to-[#F7F8FE] px-3.5 py-3"
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/40 px-3.5 py-3"
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-block rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#525CEB]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
                     {inc.incomeType}
                   </span>
                   <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
@@ -317,15 +595,20 @@ export function IncomeSourcesPanel({
                   </span>
                 </div>
                 <p className="mt-1 truncate text-xs font-semibold text-slate-800">{inc.name}</p>
-                <p className="tabular-nums text-base font-extrabold text-slate-900">
+                <p className="font-display tabular-nums text-base font-extrabold text-slate-900">
                   {formatCurrency(inc.amount, inc.currency)}
                 </p>
+                {(inc.depositAccountName || inc.depositAccountType) && (
+                  <p className="mt-0.5 truncate text-[10px] font-medium text-emerald-700">
+                    → {inc.depositAccountName ? `${inc.depositAccountName} (${inc.depositAccountType || 'Bank'})` : inc.depositAccountType}
+                  </p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => startEdit(inc)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-[#EEF0FF] hover:text-[#525CEB]"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
                   aria-label={`Edit ${inc.name}`}
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -948,6 +1231,8 @@ interface BillsPanelProps {
   currency: Currency;
   enabledCurrencies?: string[];
   bills: RecurringBillRecord[];
+  bankSummaries?: BankSummary[];
+  cardSummaries?: CardSummary[];
   compact?: boolean;
   canHide?: boolean;
   onHide?: () => Promise<void>;
@@ -959,7 +1244,23 @@ interface BillsPanelProps {
     frequency: BillFrequency;
     nextDueDate: string;
     paymentSource: PaymentSource;
+    paymentAccountId?: string;
+    paymentAccountName?: string;
   }) => Promise<void>;
+  onUpdateBill?: (
+    id: string,
+    updates: {
+      name: string;
+      billType: string;
+      amount: number;
+      currency: Currency;
+      frequency: BillFrequency;
+      nextDueDate: string;
+      paymentSource: PaymentSource;
+      paymentAccountId?: string;
+      paymentAccountName?: string;
+    }
+  ) => Promise<void>;
   onRecordBillPaid: (bill: RecurringBillRecord) => Promise<void>;
   onDeleteBill: (id: string) => Promise<void>;
 }
@@ -968,50 +1269,103 @@ export function BillsPanel({
   currency,
   enabledCurrencies,
   bills,
+  bankSummaries = [],
+  cardSummaries = [],
   compact = false,
   canHide = false,
   onHide,
   onAddBill,
+  onUpdateBill,
   onRecordBillPaid,
   onDeleteBill,
 }: BillsPanelProps) {
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [billType, setBillType] = useState('Subscription');
   const [amount, setAmount] = useState('');
   const [billCurrency, setBillCurrency] = useState<Currency>(currency);
   const [frequency, setFrequency] = useState<BillFrequency>('Monthly');
   const [nextDueDate, setNextDueDate] = useState(getTodayIso());
-  const [paymentSource, setPaymentSource] = useState<PaymentSource>('Credit Card');
+  const [paymentSource, setPaymentSource] = useState<PaymentSource>('Bank');
+  const [selectedAccountId, setSelectedAccountId] = useState('');
   const [saving, setSaving] = useState(false);
 
   const scopedBills = bills.filter((b) => b.currency === currency);
-  const avatarColors = [
-    'bg-rose-600 text-white',
-    'bg-emerald-600 text-white',
-    'bg-slate-900 text-white',
-    'bg-[#525CEB] text-white',
-    'bg-amber-500 text-white',
-  ];
+  const matchingBanks = bankSummaries.filter((b) => b.bank.currency === billCurrency);
+  const matchingCards = cardSummaries.filter((c) => c.card.currency === billCurrency);
+
+  function resetForm() {
+    setEditingId(null);
+    setName('');
+    setBillType('Subscription');
+    setAmount('');
+    setBillCurrency(currency);
+    setFrequency('Monthly');
+    setNextDueDate(getTodayIso());
+    setPaymentSource('Bank');
+    setSelectedAccountId('');
+  }
+
+  function startEdit(bill: RecurringBillRecord) {
+    setEditingId(bill.id);
+    setName(bill.name);
+    setBillType(bill.billType);
+    setAmount(String(bill.amount));
+    setBillCurrency(bill.currency);
+    setFrequency(bill.frequency);
+    setNextDueDate(bill.nextDueDate);
+    setPaymentSource(bill.paymentSource);
+    setSelectedAccountId(bill.paymentAccountId || '');
+    setShowForm(true);
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = name.trim().slice(0, 80);
     const num = Number(amount);
     if (!trimmed || !Number.isFinite(num) || num <= 0) return;
+
+    let accountId = '';
+    let accountName = '';
+    if (paymentSource === 'Bank' || paymentSource === 'Savings') {
+      const bank =
+        matchingBanks.find((b) => b.bank.id === selectedAccountId)?.bank ||
+        matchingBanks[0]?.bank;
+      if (bank) {
+        accountId = bank.id;
+        accountName = `${bank.bankName} (${bank.accountType})`;
+      }
+    } else if (paymentSource === 'Credit Card') {
+      const card =
+        matchingCards.find((c) => c.card.id === selectedAccountId)?.card ||
+        matchingCards[0]?.card;
+      if (card) {
+        accountId = card.id;
+        accountName = card.name;
+      }
+    }
+
+    const payload = {
+      name: trimmed,
+      billType,
+      amount: Math.round(num * 100) / 100,
+      currency: billCurrency,
+      frequency,
+      nextDueDate,
+      paymentSource,
+      paymentAccountId: accountId,
+      paymentAccountName: accountName,
+    };
+
     try {
       setSaving(true);
-      await onAddBill({
-        name: trimmed,
-        billType,
-        amount: Math.round(num * 100) / 100,
-        currency: billCurrency,
-        frequency,
-        nextDueDate,
-        paymentSource,
-      });
-      setName('');
-      setAmount('');
+      if (editingId && onUpdateBill) {
+        await onUpdateBill(editingId, payload);
+      } else {
+        await onAddBill(payload);
+      }
+      resetForm();
       setShowForm(false);
     } finally {
       setSaving(false);
@@ -1019,17 +1373,19 @@ export function BillsPanel({
   }
 
   return (
-    <section className="rounded-2xl border border-[#E6E9F4] bg-white p-5 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+    <section className="cp-surface rounded-2xl p-5">
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
             <CalendarClock className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900">Bills &amp; Subscriptions</h2>
+            <h2 className="font-display text-sm font-bold text-slate-900">
+              Bills &amp; Subscriptions ({currency})
+            </h2>
             {!compact && (
               <p className="text-xs text-slate-500">
-                Telephone, Loan EMIs, Netflix, Internet &amp; periodical bills.
+                Telephone, Loan EMIs, Netflix, Internet &amp; recurring bills linked to exact accounts.
               </p>
             )}
           </div>
@@ -1038,13 +1394,16 @@ export function BillsPanel({
           <button
             type="button"
             onClick={() => {
-              setBillCurrency(currency);
-              setShowForm((v) => !v);
+              if (showForm && editingId) resetForm();
+              else {
+                setBillCurrency(currency);
+                setShowForm((v) => !v);
+              }
             }}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#525CEB] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#434CD8]"
+            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
           >
-            <Plus className="h-3 w-3" />
-            Add Bill
+            <Plus className="h-3.5 w-3.5" />
+            {showForm ? 'Close' : 'Add Bill'}
           </button>
           {canHide && onHide && (
             <button
@@ -1062,90 +1421,181 @@ export function BillsPanel({
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="mb-4 space-y-2 rounded-xl border border-indigo-200 bg-[#F5F6FF] p-3"
+          className="mb-4 space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5"
         >
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={80}
-              placeholder="e.g., Telephone, Car Loan, Netflix"
-              className="col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-              required
-            />
-            <select
-              value={billType}
-              onChange={(e) => setBillType(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-            >
-              {BILL_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <select
-              value={frequency}
-              onChange={(e) => setFrequency(e.target.value as BillFrequency)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-            >
-              {BILL_FREQUENCIES.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min="1"
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder={`Amount (${billCurrency})`}
-              className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-              required
-            />
-            <input
-              type="date"
-              value={nextDueDate}
-              onChange={(e) => setNextDueDate(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-              required
-            />
-            <select
-              value={paymentSource}
-              onChange={(e) => setPaymentSource(e.target.value as PaymentSource)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-            >
-              {PAYMENT_SOURCES.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-            <select
-              value={billCurrency}
-              onChange={(e) => setBillCurrency(e.target.value as Currency)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
-            >
-              <CurrencyOptions list={enabledCurrencies} current={currency} />
-            </select>
+          <p className="text-xs font-bold text-indigo-800">
+            {editingId ? 'Edit Bill / Subscription' : 'Add Bill / Subscription'}
+          </p>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+            <div className="sm:col-span-5">
+              <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+                Bill / Subscription Name
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={80}
+                placeholder="e.g., Du Telephone, Car Loan, Netflix"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                required
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="mb-1 block text-[10px] font-semibold text-slate-600">Type</label>
+              <select
+                value={billType}
+                onChange={(e) => setBillType(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                {BILL_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+                Frequency
+              </label>
+              <select
+                value={frequency}
+                onChange={(e) => setFrequency(e.target.value as BillFrequency)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                {BILL_FREQUENCIES.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10px] font-semibold text-slate-600">Currency</label>
+              <select
+                value={billCurrency}
+                onChange={(e) => setBillCurrency(e.target.value as Currency)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
+              >
+                <CurrencyOptions list={enabledCurrencies} current={currency} />
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+                Amount ({billCurrency})
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Amount"
+                className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                required
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+                Next Due Date
+              </label>
+              <input
+                type="date"
+                value={nextDueDate}
+                onChange={(e) => setNextDueDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                required
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+                Payment Mode
+              </label>
+              <select
+                value={paymentSource}
+                onChange={(e) => {
+                  setPaymentSource(e.target.value as PaymentSource);
+                  setSelectedAccountId('');
+                }}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                {PAYMENT_SOURCES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Exact Bank / Debit Card OR Specific Credit Card selector */}
+            {(paymentSource === 'Bank' || paymentSource === 'Savings') && (
+              <div className="sm:col-span-12">
+                <label className="mb-1 block text-[10px] font-semibold text-emerald-800">
+                  Which Bank / Debit Card? ({billCurrency})
+                </label>
+                <select
+                  value={selectedAccountId || matchingBanks[0]?.bank.id || ''}
+                  onChange={(e) => setSelectedAccountId(e.target.value)}
+                  className="w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                >
+                  {matchingBanks.length === 0 ? (
+                    <option value="">No {billCurrency} bank accounts added yet</option>
+                  ) : (
+                    matchingBanks.map((b) => (
+                      <option key={b.bank.id} value={b.bank.id}>
+                        {b.bank.bankName} ({b.bank.accountType}) — Bal:{' '}
+                        {formatCurrency(b.currentBalance, b.bank.currency)}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            )}
+
+            {paymentSource === 'Credit Card' && (
+              <div className="sm:col-span-12">
+                <label className="mb-1 block text-[10px] font-semibold text-indigo-800">
+                  Which Credit Card? ({billCurrency})
+                </label>
+                <select
+                  value={selectedAccountId || matchingCards[0]?.card.id || ''}
+                  onChange={(e) => setSelectedAccountId(e.target.value)}
+                  className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                >
+                  {matchingCards.length === 0 ? (
+                    <option value="">No {billCurrency} credit cards added yet</option>
+                  ) : (
+                    matchingCards.map((c) => (
+                      <option key={c.card.id} value={c.card.id}>
+                        {c.card.name} — Due day {c.card.dueDay} (Avail:{' '}
+                        {formatCurrency(c.availableCredit, c.card.currency)})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            )}
           </div>
-          <div className="flex justify-end gap-1.5">
+
+          <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
-              className="rounded-lg px-2.5 py-1 text-xs text-slate-600"
+              onClick={() => {
+                resetForm();
+                setShowForm(false);
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#525CEB] px-3 py-1 text-xs font-semibold text-white"
+              className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
             >
-              {saving ? 'Saving...' : 'Save Bill'}
+              {saving ? 'Saving...' : editingId ? 'Update Bill' : 'Save Bill'}
             </button>
           </div>
         </form>
@@ -1153,64 +1603,102 @@ export function BillsPanel({
 
       {scopedBills.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-400">
-          No {currency} recurring bills yet. Click &ldquo;+ Add Bill&rdquo; to schedule telephone, loans, or Netflix.
+          No {currency} recurring bills yet. Click &ldquo;Add Bill&rdquo; to schedule telephone, loans, or subscriptions.
         </p>
       ) : (
-        <div className="space-y-2.5">
-          {scopedBills.map((bill, idx) => (
-            <div
-              key={bill.id}
-              className="flex items-center justify-between gap-2.5 rounded-xl border border-[#EEF0F7] bg-[#FAFBFD] px-3 py-2.5"
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
-                    avatarColors[idx % avatarColors.length]
-                  }`}
-                >
-                  {bill.name.charAt(0).toUpperCase()}
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-slate-900">{bill.name}</p>
-                  <p className="tabular-nums text-[10px] text-slate-500">
-                    {bill.billType} · {bill.frequency} · Due {bill.nextDueDate}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="tabular-nums text-xs font-extrabold text-slate-900">
-                  {formatCurrency(bill.amount, bill.currency)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onRecordBillPaid(bill)}
-                  title="Log this bill as paid in Expenses"
-                  className="rounded-lg bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
-                >
-                  Pay
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteBill(bill.id)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                  aria-label={`Delete ${bill.name}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500">
+                <th className="pb-2.5 pr-3">Bill / Subscription</th>
+                <th className="pb-2.5 pr-3">Category &amp; Freq</th>
+                <th className="pb-2.5 pr-3">Payment Account</th>
+                <th className="pb-2.5 pr-3">Next Due</th>
+                <th className="pb-2.5 pr-3 text-right">Amount</th>
+                <th className="pb-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {scopedBills.map((bill) => {
+                const deadline = getDeadlineInfo(bill.nextDueDate);
+                return (
+                  <tr key={bill.id} className="transition hover:bg-slate-50/70">
+                    <td className="py-3 pr-3 font-semibold text-slate-900">{bill.name}</td>
+                    <td className="py-3 pr-3 text-slate-600">
+                      {bill.billType} · <span className="text-slate-400">{bill.frequency}</span>
+                    </td>
+                    <td className="py-3 pr-3">
+                      <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                        {bill.paymentAccountName
+                          ? `${bill.paymentSource} · ${bill.paymentAccountName}`
+                          : bill.paymentSource}
+                      </span>
+                    </td>
+                    <td className="tabular-nums py-3 pr-3">
+                      <span className="text-slate-700">{bill.nextDueDate}</span>
+                      <span
+                        className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                          deadline.urgency === 'overdue'
+                            ? 'bg-rose-100 text-rose-700'
+                            : deadline.urgency === 'today' || deadline.urgency === 'soon'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {deadline.label}
+                      </span>
+                    </td>
+                    <td className="tabular-nums py-3 pr-3 text-right font-bold text-slate-900">
+                      {formatCurrency(bill.amount, bill.currency)}
+                    </td>
+                    <td className="py-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onRecordBillPaid(bill)}
+                          title="Log this bill as paid in Expenses"
+                          className="rounded-lg bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                        >
+                          Mark Paid
+                        </button>
+                        {onUpdateBill && (
+                          <button
+                            type="button"
+                            onClick={() => startEdit(bill)}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
+                            aria-label={`Edit ${bill.name}`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDeleteBill(bill.id)}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          aria-label={`Delete ${bill.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </section>
   );
 }
 
-/* ==================== 5. ACCOUNTS PAYABLE & RECEIVABLES WITH DEADLINES + PENDING DAYS (#2) ==================== */
+/* ==================== 5. ACCOUNTS PAYABLE & RECEIVABLES WITH DEADLINES + ACCOUNT SETTLEMENT (#2, #13) ==================== */
 interface PayablesReceivablesPanelProps {
   currency: Currency;
   enabledCurrencies?: string[];
   debts: DebtLedgerRecord[];
+  bankSummaries?: BankSummary[];
+  cardSummaries?: CardSummary[];
   totalReceivables: number;
   totalPayables: number;
   canHide: boolean;
@@ -1223,7 +1711,14 @@ interface PayablesReceivablesPanelProps {
     dueDate: string;
     note: string;
   }) => Promise<void>;
-  onToggleDebtStatus: (debt: DebtLedgerRecord) => Promise<void>;
+  onToggleDebtStatus: (
+    debt: DebtLedgerRecord,
+    settlement?: {
+      paymentSource: PaymentSource;
+      accountId?: string;
+      accountName?: string;
+    }
+  ) => Promise<void>;
   onDeleteDebt: (id: string) => Promise<void>;
 }
 
@@ -1231,6 +1726,8 @@ export function PayablesReceivablesPanel({
   currency,
   enabledCurrencies,
   debts,
+  bankSummaries = [],
+  cardSummaries = [],
   totalReceivables,
   totalPayables,
   canHide,
@@ -1247,6 +1744,11 @@ export function PayablesReceivablesPanel({
   const [dueDate, setDueDate] = useState(getTodayIso());
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Settlement account confirmation state (#13)
+  const [settlingDebt, setSettlingDebt] = useState<DebtLedgerRecord | null>(null);
+  const [settleMode, setSettleMode] = useState<PaymentSource>('Bank');
+  const [settleAccountId, setSettleAccountId] = useState('');
 
   // Sort open items first by soonest deadline
   const scopedDebts = debts
@@ -1284,16 +1786,53 @@ export function PayablesReceivablesPanel({
     }
   }
 
+  async function handleConfirmSettlement() {
+    if (!settlingDebt) return;
+    const banksForCur = bankSummaries.filter((b) => b.bank.currency === settlingDebt.currency);
+    const cardsForCur = cardSummaries.filter((c) => c.card.currency === settlingDebt.currency);
+    let accountId = '';
+    let accountName = '';
+    if (settleMode === 'Bank' || settleMode === 'Savings') {
+      const bank =
+        banksForCur.find((b) => b.bank.id === settleAccountId)?.bank || banksForCur[0]?.bank;
+      if (bank) {
+        accountId = bank.id;
+        accountName = bank.bankName;
+      }
+    } else if (settleMode === 'Credit Card') {
+      const card =
+        cardsForCur.find((c) => c.card.id === settleAccountId)?.card || cardsForCur[0]?.card;
+      if (card) {
+        accountId = card.id;
+        accountName = card.name;
+      }
+    }
+    await onToggleDebtStatus(settlingDebt, {
+      paymentSource: settleMode,
+      accountId,
+      accountName,
+    });
+    setSettlingDebt(null);
+    setSettleAccountId('');
+  }
+
+  const settleBanks = settlingDebt
+    ? bankSummaries.filter((b) => b.bank.currency === settlingDebt.currency)
+    : [];
+  const settleCards = settlingDebt
+    ? cardSummaries.filter((c) => c.card.currency === settlingDebt.currency)
+    : [];
+
   return (
-    <section className="rounded-2xl border border-[#E6E9F4] bg-white p-5 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+    <section className="cp-surface rounded-2xl p-5">
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-[#525CEB]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
             <Scale className="h-4 w-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="font-display text-sm font-bold text-slate-900">
                 Accounts Payable &amp; Receivables ({currency})
               </h2>
               {overdueCount > 0 && (
@@ -1303,7 +1842,7 @@ export function PayablesReceivablesPanel({
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Track deadlines to pay &amp; receive with live pending days countdown.
+              Track deadlines to pay &amp; receive and confirm exact settlement accounts.
             </p>
           </div>
         </div>
@@ -1314,7 +1853,7 @@ export function PayablesReceivablesPanel({
               setDebtCurrency(currency);
               setShowForm((v) => !v);
             }}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#525CEB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#434CD8]"
+            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Entry
@@ -1346,18 +1885,100 @@ export function PayablesReceivablesPanel({
             {formatCurrency(totalPayables, currency)}
           </p>
         </div>
-        <div className="rounded-xl border border-indigo-200/70 bg-[#EEF0FF]/60 p-3">
-          <p className="text-[10px] font-bold uppercase text-[#525CEB]">Net Position</p>
+        <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/50 p-3">
+          <p className="text-[10px] font-bold uppercase text-indigo-700">Net Position</p>
           <p className="tabular-nums mt-1 text-sm font-extrabold text-slate-900">
             {formatCurrency(totalReceivables - totalPayables, currency)}
           </p>
         </div>
       </div>
 
+      {/* Settlement Account Confirmation Card (#13) */}
+      {settlingDebt && (
+        <div className="mb-4 rounded-xl border-2 border-emerald-300 bg-emerald-50/60 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-emerald-950">
+              Confirm {settlingDebt.kind === 'receivable' ? 'Received Into' : 'Paid From'} Account —{' '}
+              {settlingDebt.personName} ({formatCurrency(settlingDebt.amount, settlingDebt.currency)})
+            </p>
+            <button
+              type="button"
+              onClick={() => setSettlingDebt(null)}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+            >
+              Cancel
+            </button>
+          </div>
+          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-12">
+            <select
+              value={settleMode}
+              onChange={(e) => {
+                setSettleMode(e.target.value as PaymentSource);
+                setSettleAccountId('');
+              }}
+              className="rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-semibold sm:col-span-4"
+            >
+              {(settlingDebt.kind === 'receivable'
+                ? (['Bank', 'Savings', 'Cash'] as PaymentSource[])
+                : PAYMENT_SOURCES
+              ).map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+
+            {(settleMode === 'Bank' || settleMode === 'Savings') && (
+              <select
+                value={settleAccountId || settleBanks[0]?.bank.id || ''}
+                onChange={(e) => setSettleAccountId(e.target.value)}
+                className="rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-semibold sm:col-span-5"
+              >
+                {settleBanks.length === 0 ? (
+                  <option value="">Default {settlingDebt.currency} {settleMode}</option>
+                ) : (
+                  settleBanks.map((b) => (
+                    <option key={b.bank.id} value={b.bank.id}>
+                      {b.bank.bankName} ({b.bank.accountType})
+                    </option>
+                  ))
+                )}
+              </select>
+            )}
+
+            {settleMode === 'Credit Card' && (
+              <select
+                value={settleAccountId || settleCards[0]?.card.id || ''}
+                onChange={(e) => setSettleAccountId(e.target.value)}
+                className="rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-semibold sm:col-span-5"
+              >
+                {settleCards.length === 0 ? (
+                  <option value="">Default Credit Card</option>
+                ) : (
+                  settleCards.map((c) => (
+                    <option key={c.card.id} value={c.card.id}>
+                      {c.card.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleConfirmSettlement()}
+              className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 sm:col-span-3"
+            >
+              Confirm {settlingDebt.kind === 'receivable' ? 'Received' : 'Paid'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="mb-4 space-y-2.5 rounded-xl border border-indigo-200 bg-[#F5F6FF] p-3.5"
+          className="mb-4 space-y-2.5 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5"
         >
           <div className="flex gap-2">
             <button
@@ -1422,7 +2043,7 @@ export function PayablesReceivablesPanel({
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="mb-1 block text-[10px] font-bold text-[#434CD8]">
+              <label className="mb-1 block text-[10px] font-bold text-indigo-700">
                 {kind === 'receivable' ? 'Deadline to Receive' : 'Deadline to Pay'}
               </label>
               <input
@@ -1446,7 +2067,7 @@ export function PayablesReceivablesPanel({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-[#525CEB] px-4 py-1.5 text-xs font-semibold text-white"
+              className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white"
             >
               {saving ? 'Saving...' : 'Save'}
             </button>
@@ -1469,15 +2090,15 @@ export function PayablesReceivablesPanel({
                 ? 'bg-rose-100 text-rose-700 ring-rose-200'
                 : deadline.urgency === 'today' || deadline.urgency === 'soon'
                 ? 'bg-amber-100 text-amber-900 ring-amber-200'
-                : 'bg-[#EEF0FF] text-[#434CD8] ring-indigo-200/70';
+                : 'bg-indigo-50 text-indigo-700 ring-indigo-200/70';
 
             return (
               <div
                 key={debt.id}
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
                   isSettled
-                    ? 'border-slate-100 bg-slate-50/70 opacity-65'
-                    : 'border-[#E6E9F4] bg-[#FAFBFD]'
+                    ? 'border-slate-100 bg-slate-50/70 opacity-75'
+                    : 'border-slate-200/80 bg-white'
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -1508,12 +2129,21 @@ export function PayablesReceivablesPanel({
                       >
                         {isRecv ? 'Receive' : 'Pay'}
                       </span>
-                      {!isSettled && (
+                      {!isSettled ? (
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${deadlineBadgeStyle}`}
                         >
                           <Clock className="h-2.5 w-2.5" />
-                          {deadline.label}
+                          Due · {deadline.label}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          {isRecv ? 'Received' : 'Paid'}
+                          {debt.settledAccountName
+                            ? ` · ${debt.settledAccountName}`
+                            : debt.settledPaymentSource
+                            ? ` · ${debt.settledPaymentSource}`
+                            : ''}
                         </span>
                       )}
                     </div>
@@ -1531,15 +2161,25 @@ export function PayablesReceivablesPanel({
                   </span>
                   <button
                     type="button"
-                    onClick={() => onToggleDebtStatus(debt)}
+                    onClick={() => {
+                      if (isSettled) {
+                        void onToggleDebtStatus(debt);
+                      } else {
+                        setSettlingDebt(debt);
+                        setSettleMode('Bank');
+                        setSettleAccountId('');
+                      }
+                    }}
                     className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-bold ${
                       isSettled
-                        ? 'bg-slate-200 text-slate-700'
-                        : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        ? 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                        : isRecv
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        : 'bg-slate-900 text-white hover:bg-slate-800'
                     }`}
                   >
                     <CheckCircle2 className="h-3 w-3" />
-                    {isSettled ? 'Settled' : 'Mark Settled'}
+                    {isSettled ? 'Reopen' : isRecv ? 'Mark Received' : 'Mark Paid'}
                   </button>
                   <button
                     type="button"

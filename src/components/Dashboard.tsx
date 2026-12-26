@@ -1,15 +1,18 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  ArrowDownLeft,
   ArrowDownRight,
   ArrowUpRight,
   Bot,
   Briefcase,
   CalendarClock,
   CheckCircle2,
+  Clock,
   Coins,
   CreditCard,
   Globe2,
+  Pencil,
   Plus,
   Receipt,
   Scale,
@@ -19,18 +22,24 @@ import {
   Sparkles,
   Target,
   Trash2,
-  TrendingUp,
+  Trophy,
   Upload,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
+  PAYMENT_SOURCES,
   formatCurrency,
   getCurrencyMeta,
+  getDaysUntilDueDay,
   getDeadlineInfo,
   type AssetHoldingRecord,
   type AssistantMessageRecord,
   type BankAccountType,
+  type BankSummary,
   type BillFrequency,
+  type BudgetMap,
+  type CardSummary,
   type Currency,
   type CustomTrackerRecord,
   type DebtLedgerRecord,
@@ -73,6 +82,7 @@ type OverviewTab =
   | 'deadlines'
   | 'bills'
   | 'investments'
+  | 'goals'
   | 'income';
 
 interface DashboardProps {
@@ -81,6 +91,7 @@ interface DashboardProps {
   enabledCurrencies: string[];
   privacyMasked: boolean;
   onOpenAddCurrency: () => void;
+  onRemoveCurrency: (code: string) => Promise<void>;
   onOpenToolsDrawer: () => void;
   searchQuery: string;
   settings: UserSettings;
@@ -91,9 +102,12 @@ interface DashboardProps {
   bills: RecurringBillRecord[];
   debts: DebtLedgerRecord[];
   trackers: CustomTrackerRecord[];
+  allBankSummaries: BankSummary[];
+  allCardSummaries: CardSummary[];
   messages: AssistantMessageRecord[];
   isSendingNora: boolean;
   existingTransactionIds: Set<string>;
+  expenseCategories: string[];
   incomeCategories: string[];
   assetCategories: string[];
   selectedCategory: string | null;
@@ -119,22 +133,43 @@ interface DashboardProps {
   onNavigateView: (view: NavView) => void;
   onOpenAddModal: () => void;
   onDeleteTransaction: (txId: string) => Promise<void>;
+  onUpdateBudgets: (budgets: BudgetMap) => Promise<void>;
+  onAddExpenseCategory: (name: string) => Promise<void>;
+  onRenameCategory: (
+    kind: 'expense' | 'income' | 'asset',
+    oldName: string,
+    newName: string
+  ) => Promise<void>;
+  onDeleteCategory: (kind: 'expense' | 'income' | 'asset', name: string) => Promise<void>;
   onAddIncomeCategory: (name: string) => Promise<void>;
   onAddIncomeSource: (data: {
     name: string;
     incomeType: string;
     amount: number;
     currency: Currency;
+    depositAccountType?: PaymentSource;
+    depositAccountId?: string;
+    depositAccountName?: string;
   }) => Promise<void>;
   onUpdateIncomeSource: (
     id: string,
-    updates: { name: string; incomeType: string; amount: number; currency: Currency }
+    updates: {
+      name: string;
+      incomeType: string;
+      amount: number;
+      currency: Currency;
+      depositAccountType?: PaymentSource;
+      depositAccountId?: string;
+      depositAccountName?: string;
+    }
   ) => Promise<void>;
   onDeleteIncomeSource: (id: string) => Promise<void>;
   onAddAssetCategory: (name: string) => Promise<void>;
+  onAddAssetSubCategory: (name: string) => Promise<void>;
   onAddAsset: (data: {
     name: string;
     assetType: string;
+    subCategory?: string;
     quantity: string;
     weightGrams: number;
     karat: string;
@@ -186,6 +221,10 @@ interface DashboardProps {
     }
   ) => Promise<void>;
   onDeleteCard: (id: string) => Promise<void>;
+  onPayCardBalance: (
+    card: CardSummary,
+    payment: { paymentSource: PaymentSource; accountId?: string; accountName?: string }
+  ) => Promise<void>;
   onAddBill: (data: {
     name: string;
     billType: string;
@@ -194,7 +233,23 @@ interface DashboardProps {
     frequency: BillFrequency;
     nextDueDate: string;
     paymentSource: PaymentSource;
+    paymentAccountId?: string;
+    paymentAccountName?: string;
   }) => Promise<void>;
+  onUpdateBill: (
+    id: string,
+    updates: {
+      name: string;
+      billType: string;
+      amount: number;
+      currency: Currency;
+      frequency: BillFrequency;
+      nextDueDate: string;
+      paymentSource: PaymentSource;
+      paymentAccountId?: string;
+      paymentAccountName?: string;
+    }
+  ) => Promise<void>;
   onRecordBillPaid: (bill: RecurringBillRecord) => Promise<void>;
   onDeleteBill: (id: string) => Promise<void>;
   onAddDebt: (data: {
@@ -205,8 +260,25 @@ interface DashboardProps {
     dueDate: string;
     note: string;
   }) => Promise<void>;
-  onToggleDebtStatus: (debt: DebtLedgerRecord) => Promise<void>;
+  onToggleDebtStatus: (
+    debt: DebtLedgerRecord,
+    settlement?: {
+      paymentSource: PaymentSource;
+      accountId?: string;
+      accountName?: string;
+    }
+  ) => Promise<void>;
   onDeleteDebt: (id: string) => Promise<void>;
+  onAddTracker: (data: {
+    title: string;
+    currentAmount: number;
+    targetAmount: number;
+    currency: Currency;
+  }) => Promise<void>;
+  onUpdateTracker: (
+    id: string,
+    updates: { title: string; currentAmount: number; targetAmount: number; currency: Currency }
+  ) => Promise<void>;
   onDeleteTracker: (id: string) => Promise<void>;
   onToggleFeature: (key: FeatureKey) => Promise<void>;
   onOpenCustomize: () => void;
@@ -237,6 +309,7 @@ export function Dashboard({
   enabledCurrencies,
   privacyMasked,
   onOpenAddCurrency,
+  onRemoveCurrency,
   onOpenToolsDrawer,
   searchQuery,
   settings,
@@ -247,7 +320,10 @@ export function Dashboard({
   bills,
   debts,
   trackers,
+  allBankSummaries,
+  allCardSummaries,
   isSendingNora,
+  expenseCategories,
   incomeCategories,
   assetCategories,
   selectedCategory,
@@ -265,14 +341,18 @@ export function Dashboard({
   onToggleUserStatus,
   onSelectCategory,
   onSelectPaymentSource,
-  onNavigateView,
   onOpenAddModal,
   onDeleteTransaction,
+  onUpdateBudgets,
+  onAddExpenseCategory,
+  onRenameCategory,
+  onDeleteCategory,
   onAddIncomeCategory,
   onAddIncomeSource,
   onUpdateIncomeSource,
   onDeleteIncomeSource,
   onAddAssetCategory,
+  onAddAssetSubCategory,
   onAddAsset,
   onUpdateAsset,
   onDeleteAsset,
@@ -282,24 +362,54 @@ export function Dashboard({
   onAddCard,
   onUpdateCard,
   onDeleteCard,
+  onPayCardBalance,
   onAddBill,
+  onUpdateBill,
   onRecordBillPaid,
   onDeleteBill,
   onAddDebt,
   onToggleDebtStatus,
   onDeleteDebt,
+  onAddTracker,
+  onUpdateTracker,
   onDeleteTracker,
   onToggleFeature,
-  onOpenCustomize,
   onSendNoraMessage,
 }: DashboardProps) {
   const [overviewTab, setOverviewTab] = useState<OverviewTab>('activity');
   const [noraCommand, setNoraCommand] = useState('');
+  const [pieMode, setPieMode] = useState<'expense' | 'income'>('expense');
+
+  // Inline Budget Editor state (#6)
+  const [showBudgetEditor, setShowBudgetEditor] = useState(false);
+  const [budgetDrafts, setBudgetDrafts] = useState<Record<string, string>>({});
+  const [newBudgetCat, setNewBudgetCat] = useState('');
+  const [newBudgetAmt, setNewBudgetAmt] = useState('');
+  const [savingBudgets, setSavingBudgets] = useState(false);
+
+  // Dashboard Insights settlement confirmation state (#8, #13)
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: 'debt'; debt: DebtLedgerRecord }
+    | { type: 'card'; cardSummary: CardSummary }
+    | null
+  >(null);
+  const [confirmMode, setConfirmMode] = useState<PaymentSource>('Bank');
+  const [confirmAccountId, setConfirmAccountId] = useState('');
+  const [receivedIncomeIds, setReceivedIncomeIds] = useState<Record<string, boolean>>({});
+
+  // Per-Currency Goals form & progress editor state (#18)
+  const [showGoalForm, setShowGoalForm] = useState(false);
+  const [goalTitle, setGoalTitle] = useState('');
+  const [goalCurrency, setGoalCurrency] = useState<Currency>(settings.currency);
+  const [goalTarget, setGoalTarget] = useState('');
+  const [goalCurrent, setGoalCurrent] = useState('0');
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [editGoalCurrent, setEditGoalCurrent] = useState('');
+  const [savingGoal, setSavingGoal] = useState(false);
 
   const currency = settings.currency;
   const mc = summary.multiCurrency;
   const vf = settings.visibleFeatures;
-  // Ensure currency meta is initialized cleanly for custom currencies
   getCurrencyMeta(currency, settings.currencyRates);
 
   const fmt = (amount: number, cur: Currency = currency) =>
@@ -325,50 +435,70 @@ export function Dashboard({
     [assets, showAllCurrencies, currency]
   );
 
-  const scopedTrackers = useMemo(
-    () => (showAllCurrencies ? trackers : trackers.filter((t) => t.currency === currency)),
-    [trackers, showAllCurrencies, currency]
-  );
+  // Multi-currency stacked rows for ALL 4 KPI cards & Cashflow (#4, #9)
+  const currencyKpiRows = useMemo(() => {
+    const mapByCode = new Map(mc.byCurrency.map((r) => [r.code, r]));
+    return enabledCurrencies.map((code) => {
+      const base = mapByCode.get(code) || {
+        code,
+        income: 0,
+        spent: 0,
+        assets: 0,
+        banks: 0,
+        cards: 0,
+        receivables: 0,
+        payables: 0,
+        netWorth: 0,
+      };
+      // Compute Upcoming Due (7d) for this currency: open payables + active bills + card dues within 7d
+      let due7d = 0;
+      let overdueCount = 0;
+      let dueSoonCount = 0;
 
-  // Compute Upcoming Due in 7 Days (Payables + Recurring Bills)
-  const upcomingDueStats = useMemo(() => {
-    let totalDue7d = 0;
-    let overdueCount = 0;
-    let dueSoonCount = 0;
-
-    for (const d of scopedDebts) {
-      if (d.status !== 'open' || d.kind !== 'payable') continue;
-      const info = getDeadlineInfo(d.dueDate);
-      if (info.daysDiff === null) continue;
-      if (info.daysDiff < 0) {
-        totalDue7d += d.amount;
-        overdueCount += 1;
-      } else if (info.daysDiff <= 7) {
-        totalDue7d += d.amount;
-        dueSoonCount += 1;
+      for (const d of debts) {
+        if (d.currency !== code || d.status !== 'open' || d.kind !== 'payable') continue;
+        const info = getDeadlineInfo(d.dueDate);
+        if (info.daysDiff === null) continue;
+        if (info.daysDiff < 0) {
+          due7d += d.amount;
+          overdueCount += 1;
+        } else if (info.daysDiff <= 7) {
+          due7d += d.amount;
+          dueSoonCount += 1;
+        }
       }
-    }
-
-    for (const b of scopedBills) {
-      if (!b.active) continue;
-      const info = getDeadlineInfo(b.nextDueDate);
-      if (info.daysDiff === null) continue;
-      if (info.daysDiff < 0) {
-        totalDue7d += b.amount;
-        overdueCount += 1;
-      } else if (info.daysDiff <= 7) {
-        totalDue7d += b.amount;
-        dueSoonCount += 1;
+      for (const b of bills) {
+        if (b.currency !== code || !b.active) continue;
+        const info = getDeadlineInfo(b.nextDueDate);
+        if (info.daysDiff === null) continue;
+        if (info.daysDiff < 0) {
+          due7d += b.amount;
+          overdueCount += 1;
+        } else if (info.daysDiff <= 7) {
+          due7d += b.amount;
+          dueSoonCount += 1;
+        }
       }
-    }
+      for (const cs of allCardSummaries) {
+        if (cs.card.currency !== code || cs.totalUsed <= 0) continue;
+        const info = getDaysUntilDueDay(cs.card.dueDay);
+        if (info.daysDiff <= 7) {
+          due7d += cs.totalUsed;
+          dueSoonCount += 1;
+        }
+      }
 
-    return {
-      totalDue7d: Math.round(totalDue7d * 100) / 100,
-      overdueCount,
-      dueSoonCount,
-      totalUrgentItems: overdueCount + dueSoonCount,
-    };
-  }, [scopedDebts, scopedBills]);
+      return {
+        ...base,
+        due7d: Math.round(due7d * 100) / 100,
+        overdueCount,
+        dueSoonCount,
+      };
+    });
+  }, [enabledCurrencies, mc.byCurrency, debts, bills, allCardSummaries]);
+
+  const totalOverdueAllFx = currencyKpiRows.reduce((s, r) => s + r.overdueCount, 0);
+  const totalDueSoonAllFx = currencyKpiRows.reduce((s, r) => s + r.dueSoonCount, 0);
 
   const visibleTxBase = showAllCurrencies
     ? transactions
@@ -397,28 +527,42 @@ export function Dashboard({
     );
 
   // Charts data
-  const chartCategories = summary.categories.slice(0, 6);
+  const chartCategories = summary.categories.slice(0, 8);
   const maxCategorySpend = Math.max(
     100,
     ...chartCategories.map((c) => Math.max(c.spent, c.limit))
   );
   const yAxisSteps = [1, 0.75, 0.5, 0.25, 0].map((r) => maxCategorySpend * r);
 
-  const sortedCategories = [...summary.categories]
-    .filter((c) => c.spent > 0)
-    .sort((a, b) => b.spent - a.spent);
-  const donutTotal = sortedCategories.reduce((s, c) => s + c.spent, 0);
+  // Expense vs Income Category Breakdown Pie (#7)
+  const pieSourceRows = useMemo(() => {
+    if (pieMode === 'expense') {
+      return [...summary.categories]
+        .filter((c) => c.spent > 0)
+        .map((c) => ({ label: c.category, value: c.spent }))
+        .sort((a, b) => b.value - a.value);
+    }
+    const grouped = new Map<string, number>();
+    for (const inc of scopedIncomes) {
+      grouped.set(inc.incomeType, (grouped.get(inc.incomeType) || 0) + inc.amount);
+    }
+    return Array.from(grouped.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [pieMode, summary.categories, scopedIncomes]);
+
+  const donutTotal = pieSourceRows.reduce((s, r) => s + r.value, 0);
   const donutRadius = 56;
   const donutCircumference = 2 * Math.PI * donutRadius;
   let runningFraction = 0;
-  const donutSegments = sortedCategories.map((c, i) => {
-    const fraction = donutTotal > 0 ? c.spent / donutTotal : 0;
-    const gap = sortedCategories.length > 1 ? 0.014 : 0;
+  const donutSegments = pieSourceRows.map((row, i) => {
+    const fraction = donutTotal > 0 ? row.value / donutTotal : 0;
+    const gap = pieSourceRows.length > 1 ? 0.014 : 0;
     const arcLen = Math.max(0, (fraction - gap) * donutCircumference);
     const offset = -runningFraction * donutCircumference;
     runningFraction += fraction;
     return {
-      ...c,
+      ...row,
       pct: donutTotal > 0 ? Math.round(fraction * 100) : 0,
       color: CHART_PALETTE[i % CHART_PALETTE.length],
       strokeDasharray: `${arcLen} ${donutCircumference}`,
@@ -426,10 +570,125 @@ export function Dashboard({
     };
   });
 
-  const savingsRatePct =
-    summary.monthlyIncome > 0
-      ? Math.round(((summary.monthlyIncome - summary.totalSpent) / summary.monthlyIncome) * 100)
-      : 0;
+  // Open Payables, Open Receivables, Credit Cards Due, Recurring Bills & Expected Income for Insights Hub (#8)
+  const openPayablesList = debts.filter((d) => d.status === 'open' && d.kind === 'payable');
+  const openReceivablesList = debts.filter((d) => d.status === 'open' && d.kind === 'receivable');
+  const dueCardsList = allCardSummaries.filter((cs) => cs.totalUsed > 0);
+  const activeBillsList = bills.filter((b) => b.active);
+
+  function openBudgetEditor() {
+    const drafts: Record<string, string> = {};
+    for (const cat of expenseCategories) {
+      drafts[cat] = String(settings.budgets[cat] ?? 0);
+    }
+    setBudgetDrafts(drafts);
+    setShowBudgetEditor(true);
+  }
+
+  async function handleSaveBudgets(e: FormEvent) {
+    e.preventDefault();
+    try {
+      setSavingBudgets(true);
+      const nextBudgets: BudgetMap = { ...settings.budgets };
+      for (const [cat, valStr] of Object.entries(budgetDrafts)) {
+        const n = Number(valStr);
+        if (Number.isFinite(n) && n >= 0) {
+          nextBudgets[cat] = Math.round(n * 100) / 100;
+        }
+      }
+      if (newBudgetCat.trim()) {
+        const cleanCat = newBudgetCat.trim().slice(0, 40);
+        await onAddExpenseCategory(cleanCat);
+        const amt = Number(newBudgetAmt || 0);
+        nextBudgets[cleanCat] = Number.isFinite(amt) && amt >= 0 ? Math.round(amt * 100) / 100 : 0;
+        setNewBudgetCat('');
+        setNewBudgetAmt('');
+      }
+      await onUpdateBudgets(nextBudgets);
+      setShowBudgetEditor(false);
+    } finally {
+      setSavingBudgets(false);
+    }
+  }
+
+  async function handleConfirmInsightAction() {
+    if (!confirmAction) return;
+    const targetCur =
+      confirmAction.type === 'debt'
+        ? confirmAction.debt.currency
+        : confirmAction.cardSummary.card.currency;
+    const banksForCur = allBankSummaries.filter((b) => b.bank.currency === targetCur);
+    const cardsForCur = allCardSummaries.filter((c) => c.card.currency === targetCur);
+
+    let accountId = '';
+    let accountName = '';
+    if (confirmMode === 'Bank' || confirmMode === 'Savings') {
+      const bank =
+        banksForCur.find((b) => b.bank.id === confirmAccountId)?.bank || banksForCur[0]?.bank;
+      if (bank) {
+        accountId = bank.id;
+        accountName = bank.bankName;
+      }
+    } else if (confirmMode === 'Credit Card') {
+      const card =
+        cardsForCur.find((c) => c.card.id === confirmAccountId)?.card || cardsForCur[0]?.card;
+      if (card) {
+        accountId = card.id;
+        accountName = card.name;
+      }
+    }
+
+    if (confirmAction.type === 'debt') {
+      await onToggleDebtStatus(confirmAction.debt, {
+        paymentSource: confirmMode,
+        accountId,
+        accountName,
+      });
+    } else {
+      await onPayCardBalance(confirmAction.cardSummary, {
+        paymentSource: confirmMode,
+        accountId,
+        accountName,
+      });
+    }
+    setConfirmAction(null);
+    setConfirmAccountId('');
+  }
+
+  async function handleCreateGoal(e: FormEvent) {
+    e.preventDefault();
+    const title = goalTitle.trim().slice(0, 60);
+    const target = Number(goalTarget);
+    const current = Math.max(0, Number(goalCurrent || 0));
+    if (!title || !Number.isFinite(target) || target <= 0) return;
+    try {
+      setSavingGoal(true);
+      await onAddTracker({
+        title,
+        currentAmount: Math.round(current * 100) / 100,
+        targetAmount: Math.round(target * 100) / 100,
+        currency: goalCurrency,
+      });
+      setGoalTitle('');
+      setGoalTarget('');
+      setGoalCurrent('0');
+      setShowGoalForm(false);
+    } finally {
+      setSavingGoal(false);
+    }
+  }
+
+  async function handleSaveGoalProgress(tr: CustomTrackerRecord) {
+    const nextAmt = Math.max(0, Number(editGoalCurrent || 0));
+    await onUpdateTracker(tr.id, {
+      title: tr.title,
+      currentAmount: Math.round(nextAmt * 100) / 100,
+      targetAmount: tr.targetAmount,
+      currency: tr.currency,
+    });
+    setEditingGoalId(null);
+    setEditGoalCurrent('');
+  }
 
   async function handleNoraCommandSubmit(e: FormEvent) {
     e.preventDefault();
@@ -439,13 +698,295 @@ export function Dashboard({
     await onSendNoraMessage(cleaned);
   }
 
+  /* ==================== REUSABLE PER-CURRENCY GOALS SECTION (#18) ==================== */
+  const goalsByCurrency = useMemo(() => {
+    const codes = Array.from(
+      new Set([...enabledCurrencies, ...trackers.map((t) => t.currency)])
+    );
+    return codes.map((code) => ({
+      code,
+      items: trackers.filter((t) => t.currency === code),
+    }));
+  }, [enabledCurrencies, trackers]);
+
+  const goalsSection = (
+    <section className="space-y-4">
+      <div className="cp-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl p-5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <Trophy className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="font-display text-sm font-bold text-slate-900">
+              Financial Goals by Currency
+            </h2>
+            <p className="text-xs text-slate-500">
+              Track aims under each currency and see whether each goal is Achieved or In Progress.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setGoalCurrency(currency);
+              setShowGoalForm((v) => !v);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {showGoalForm ? 'Close' : 'Add Goal'}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenToolsDrawer}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            CSV &amp; Simulator
+          </button>
+        </div>
+      </div>
+
+      {showGoalForm && (
+        <form
+          onSubmit={handleCreateGoal}
+          className="cp-surface grid grid-cols-1 gap-2.5 rounded-2xl border-indigo-200 bg-indigo-50/30 p-4 sm:grid-cols-12"
+        >
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[10px] font-semibold text-slate-600">Currency</label>
+            <select
+              value={goalCurrency}
+              onChange={(e) => setGoalCurrency(e.target.value as Currency)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold"
+            >
+              {enabledCurrencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-4">
+            <label className="mb-1 block text-[10px] font-semibold text-slate-600">Goal Name</label>
+            <input
+              type="text"
+              value={goalTitle}
+              onChange={(e) => setGoalTitle(e.target.value)}
+              maxLength={60}
+              placeholder="e.g., Emergency Fund, Gold 100g, Villa Downpayment"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+              required
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+              Saved So Far
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={goalCurrent}
+              onChange={(e) => setGoalCurrent(e.target.value)}
+              className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-[10px] font-semibold text-slate-600">
+              Target ({goalCurrency})
+            </label>
+            <input
+              type="number"
+              min="1"
+              step="0.01"
+              value={goalTarget}
+              onChange={(e) => setGoalTarget(e.target.value)}
+              placeholder="50000"
+              className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              required
+            />
+          </div>
+          <div className="flex items-end sm:col-span-2">
+            <button
+              type="submit"
+              disabled={savingGoal}
+              className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              {savingGoal ? 'Saving...' : 'Save Goal'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="space-y-4">
+        {goalsByCurrency.map(({ code, items }) => {
+          const achievedCount = items.filter((g) => g.currentAmount >= g.targetAmount).length;
+          return (
+            <div key={code} className="cp-surface rounded-2xl p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
+                    {code}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-700">
+                    {items.length} {items.length === 1 ? 'Goal' : 'Goals'}
+                  </span>
+                  {items.length > 0 && (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      {achievedCount}/{items.length} Achieved
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGoalCurrency(code);
+                    setShowGoalForm(true);
+                  }}
+                  className="text-xs font-semibold text-indigo-600 hover:underline"
+                >
+                  + Add {code} Goal
+                </button>
+              </div>
+
+              {items.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-4 text-center text-xs text-slate-400">
+                  No {code} goals yet. Click &ldquo;+ Add {code} Goal&rdquo; to set a savings or wealth target.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {items.map((tr) => {
+                    const achieved = tr.currentAmount >= tr.targetAmount;
+                    const pct = Math.min(
+                      100,
+                      Math.round((tr.currentAmount / Math.max(1, tr.targetAmount)) * 100)
+                    );
+                    const remaining = Math.max(0, tr.targetAmount - tr.currentAmount);
+                    return (
+                      <div
+                        key={tr.id}
+                        className={`rounded-xl border p-4 ${
+                          achieved
+                            ? 'border-emerald-200 bg-emerald-50/40'
+                            : 'border-slate-200 bg-slate-50/40'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-slate-900">{tr.title}</p>
+                            <span
+                              className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                achieved
+                                  ? 'bg-emerald-600 text-white'
+                                  : pct >= 50
+                                  ? 'bg-indigo-100 text-indigo-700'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {achieved ? (
+                                <>
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Achieved
+                                </>
+                              ) : pct >= 50 ? (
+                                `In Progress · ${pct}%`
+                              ) : (
+                                `Not Yet Achieved · ${pct}%`
+                              )}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGoalId(tr.id);
+                                setEditGoalCurrent(String(tr.currentAmount));
+                              }}
+                              className="rounded-lg p-1 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
+                              title="Update saved progress"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTracker(tr.id)}
+                              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              aria-label={`Delete ${tr.title}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <p className="font-display tabular-nums mt-3 text-base font-extrabold text-slate-900">
+                          {fmt(tr.currentAmount, tr.currency)}{' '}
+                          <span className="text-xs font-normal text-slate-500">
+                            / {fmt(tr.targetAmount, tr.currency)}
+                          </span>
+                        </p>
+
+                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              achieved ? 'bg-emerald-600' : 'bg-indigo-600'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+
+                        <p className="tabular-nums mt-1.5 text-[11px] text-slate-500">
+                          {achieved
+                            ? 'Goal target reached!'
+                            : `${fmt(remaining, tr.currency)} remaining to achieve`}
+                        </p>
+
+                        {editingGoalId === tr.id && (
+                          <div className="mt-2.5 flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={editGoalCurrent}
+                              onChange={(e) => setEditGoalCurrent(e.target.value)}
+                              className="tabular-nums flex-1 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs"
+                              placeholder="Updated saved amount"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveGoalProgress(tr)}
+                              className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingGoalId(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-500"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+
   /* ==================== REUSABLE RECENT ACTIVITY TABLE ==================== */
   const recentActivityCard = (
     <section className="cp-surface rounded-2xl p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-display text-sm font-bold text-slate-900">
-            Recent Activity{' '}
+            Recent Expense Activity{' '}
             <span className="tabular-nums font-normal text-slate-400">
               ({scopedTransactions.length})
             </span>
@@ -453,7 +994,7 @@ export function Dashboard({
           <p className="text-xs text-slate-500">
             {selectedCategory || selectedPaymentSource
               ? `Filtered by ${[selectedCategory, selectedPaymentSource].filter(Boolean).join(' · ')}`
-              : `Latest ${showAllCurrencies ? 'multi-currency' : currency} expenses across banks, cards & cash`}
+              : `Latest ${showAllCurrencies ? 'multi-currency' : currency} expenses across banks, debit/credit cards & cash`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -475,7 +1016,7 @@ export function Dashboard({
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Expense
+            Quick Add Exp
           </button>
         </div>
       </div>
@@ -592,19 +1133,85 @@ export function Dashboard({
     );
   }
 
+  /* ==================== CASHFLOW VIEW WITH SINGLE-LINE MULTI-CURRENCY STRIP (#9) ==================== */
   if (activeView === 'expenses' || activeView === 'income') {
     return (
       <div className="space-y-5">
+        {/* Single-Line Multi-Currency Cashflow Strip + Add/Remove Currency */}
+        <section className="cp-surface rounded-2xl p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Globe2 className="h-4 w-4 text-indigo-600" />
+              <h2 className="font-display text-sm font-bold text-slate-900">
+                Multi-Currency Cashflow Summary
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenAddCurrency}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add / Remove Currency
+            </button>
+          </div>
+          <div className="no-scrollbar flex items-center gap-2.5 overflow-x-auto pb-1">
+            {currencyKpiRows.map((row) => {
+              const net = row.income - row.spent;
+              return (
+                <div
+                  key={row.code}
+                  className="inline-flex shrink-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
+                >
+                  <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {row.code}
+                  </span>
+                  <span className="tabular-nums font-semibold text-emerald-700">
+                    +{fmt(row.income, row.code)}
+                  </span>
+                  <span className="text-slate-300">/</span>
+                  <span className="tabular-nums font-semibold text-slate-800">
+                    −{fmt(row.spent, row.code)}
+                  </span>
+                  <span
+                    className={`tabular-nums rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                      net >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    Net {net >= 0 ? '+' : ''}
+                    {fmt(net, row.code)}
+                  </span>
+                  {enabledCurrencies.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => void onRemoveCurrency(row.code)}
+                      title={`Remove ${row.code}`}
+                      aria-label={`Remove ${row.code}`}
+                      className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
         <IncomeSourcesPanel
           currency={currency}
           enabledCurrencies={enabledCurrencies}
           showAllCurrencies={showAllCurrencies}
           incomes={incomes}
           incomeCategories={incomeCategories}
+          bankSummaries={allBankSummaries}
           multiCurrency={mc}
           canHide={false}
           onHide={() => onToggleFeature('incomeSources')}
           onAddCategory={onAddIncomeCategory}
+          onRenameCategory={(oldN, newN) => onRenameCategory('income', oldN, newN)}
+          onDeleteCategory={(name) => onDeleteCategory('income', name)}
+          onQuickAddBank={onAddBank}
           onAddIncome={onAddIncomeSource}
           onUpdateIncome={onUpdateIncomeSource}
           onDeleteIncome={onDeleteIncomeSource}
@@ -635,7 +1242,6 @@ export function Dashboard({
             onDeleteCard={onDeleteCard}
           />
         </div>
-        {/* Payment Source Distribution */}
         <section className="cp-surface rounded-2xl p-5">
           <h3 className="font-display text-sm font-bold text-slate-900">
             Spend by Payment Mode ({currency})
@@ -678,6 +1284,8 @@ export function Dashboard({
         currency={currency}
         enabledCurrencies={enabledCurrencies}
         debts={debts}
+        bankSummaries={allBankSummaries}
+        cardSummaries={allCardSummaries}
         totalReceivables={summary.totalReceivablesOpen}
         totalPayables={summary.totalPayablesOpen}
         canHide={false}
@@ -695,7 +1303,10 @@ export function Dashboard({
         currency={currency}
         enabledCurrencies={enabledCurrencies}
         bills={bills}
+        bankSummaries={allBankSummaries}
+        cardSummaries={allCardSummaries}
         onAddBill={onAddBill}
+        onUpdateBill={onUpdateBill}
         onRecordBillPaid={onRecordBillPaid}
         onDeleteBill={onDeleteBill}
       />
@@ -710,10 +1321,14 @@ export function Dashboard({
         showAllCurrencies={showAllCurrencies}
         assets={assets}
         assetCategories={assetCategories}
+        customSubCategories={settings.customAssetSubCategories || []}
         multiCurrency={mc}
         canHide={false}
         onHide={() => onToggleFeature('assets')}
         onAddCategory={onAddAssetCategory}
+        onRenameCategory={(oldN, newN) => onRenameCategory('asset', oldN, newN)}
+        onDeleteCategory={(name) => onDeleteCategory('asset', name)}
+        onAddSubCategory={onAddAssetSubCategory}
         onAddAsset={onAddAsset}
         onUpdateAsset={onUpdateAsset}
         onDeleteAsset={onDeleteAsset}
@@ -722,69 +1337,7 @@ export function Dashboard({
   }
 
   if (activeView === 'goals') {
-    return (
-      <div className="space-y-5">
-        <div className="cp-surface flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
-          <div>
-            <h2 className="font-display text-base font-bold text-slate-900">
-              Goals, Savings Simulator &amp; CSV Import
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Adjust your monthly savings target, track custom aims, or bulk-import bank statements.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenToolsDrawer}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Open Import &amp; Simulator Drawer
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {scopedTrackers.map((tr) => {
-            const pct = Math.min(100, Math.round((tr.currentAmount / tr.targetAmount) * 100));
-            return (
-              <div key={tr.id} className="cp-surface rounded-2xl p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-sm font-bold text-slate-900">{tr.title}</span>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteTracker(tr.id)}
-                    className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    aria-label={`Delete ${tr.title}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <p className="tabular-nums mt-2 text-lg font-extrabold text-slate-900">
-                  {fmt(tr.currentAmount)}{' '}
-                  <span className="text-xs font-normal text-slate-400">
-                    / {fmt(tr.targetAmount)}
-                  </span>
-                </p>
-                <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-emerald-600"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            onClick={onOpenCustomize}
-            className="flex min-h-[120px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 p-5 text-xs font-semibold text-slate-600 transition hover:border-indigo-400 hover:text-indigo-600"
-          >
-            <Target className="mb-1.5 h-5 w-5" />
-            + Add New Goal Tracker
-          </button>
-        </div>
-      </div>
-    );
+    return goalsSection;
   }
 
   /* ==================== OVERVIEW (SCANNABLE BENTO HIERARCHY) ==================== */
@@ -807,168 +1360,185 @@ export function Dashboard({
       label: 'Deadlines',
       count: scopedDebts.filter((d) => d.status === 'open').length,
       icon: Scale,
-      alert: upcomingDueStats.overdueCount > 0,
+      alert: totalOverdueAllFx > 0,
     },
     { id: 'bills', label: 'Bills & Subs', count: scopedBills.length, icon: CalendarClock },
     { id: 'investments', label: 'Investments', count: scopedAssets.length, icon: Coins },
-    { id: 'income', label: 'Income & Control', count: scopedIncomes.length, icon: Briefcase },
+    { id: 'goals', label: 'Goals', count: trackers.length, icon: Target },
+    { id: 'income', label: 'Income', count: scopedIncomes.length, icon: Briefcase },
   ];
+
+  const confirmTargetCur =
+    confirmAction?.type === 'debt'
+      ? confirmAction.debt.currency
+      : confirmAction?.cardSummary.card.currency || currency;
+  const confirmBanks = allBankSummaries.filter((b) => b.bank.currency === confirmTargetCur);
+  const confirmCards = allCardSummaries.filter((c) => c.card.currency === confirmTargetCur);
 
   return (
     <div className="space-y-5">
-      {/* ==================== ROW 1: 4-CARD HIGH-CONTRAST KPI STRIP ==================== */}
-      <section aria-label="Key financial metrics" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        {/* KPI 1: Net Worth */}
-        <div className="cp-surface cp-surface-hover rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <Wallet className="h-3.5 w-3.5 text-indigo-600" />
-              Net Worth ({currency})
-            </span>
-            <button
-              type="button"
-              onClick={onOpenAddCurrency}
-              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100"
-              title="Add or switch currencies"
-            >
-              <Globe2 className="h-2.5 w-2.5" />
-              {enabledCurrencies.length} FX
-            </button>
-          </div>
-          <p className="font-display tabular-nums mt-2.5 text-2xl font-extrabold tracking-tight text-slate-950">
-            {fmt(summary.totalNetWorth)}
+      {/* ==================== ROW 1: MULTI-CURRENCY STACKED 4-CARD KPI STRIP (#4) ==================== */}
+      <section aria-label="Key financial metrics" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-slate-500">
+            Showing live multi-currency totals across{' '}
+            <span className="font-bold text-slate-800">{enabledCurrencies.join(', ')}</span>
           </p>
-          <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
-            <span className="tabular-nums font-medium text-emerald-700">
-              All FX: ≈ {fmt(mc.combinedNetWorthInActive)}
-            </span>
-            <button
-              type="button"
-              onClick={() => setOverviewTab('accounts')}
-              className="font-semibold text-slate-500 hover:text-indigo-600"
-            >
-              Breakdown →
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onOpenAddCurrency}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 shadow-2xs hover:border-indigo-300 hover:bg-indigo-50/50"
+          >
+            <Globe2 className="h-3 w-3" />
+            Add / Remove Currencies
+          </button>
         </div>
 
-        {/* KPI 2: Monthly Income */}
-        <div className="cp-surface cp-surface-hover rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" />
-              Monthly Income
-            </span>
-            <span
-              className={`tabular-nums rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                savingsRatePct >= 20
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : savingsRatePct >= 0
-                  ? 'bg-slate-100 text-slate-700'
-                  : 'bg-rose-50 text-rose-700'
-              }`}
-            >
-              {savingsRatePct}% saved
-            </span>
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+          {/* KPI 1: Net Worth (Multi-Currency Stacked) */}
+          <div className="cp-surface cp-surface-hover rounded-2xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                <Wallet className="h-3.5 w-3.5 text-indigo-600" />
+                Net Worth
+              </span>
+              <span className="tabular-nums rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                ≈ {fmt(mc.combinedNetWorthInActive)}
+              </span>
+            </div>
+            <div className="mt-2.5 space-y-1.5">
+              {currencyKpiRows.map((row, idx) => (
+                <div key={row.code} className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-400">{row.code}</span>
+                  <span
+                    className={`font-display tabular-nums font-extrabold tracking-tight ${
+                      idx === 0 ? 'text-xl text-slate-950' : 'text-sm text-slate-800'
+                    }`}
+                  >
+                    {fmt(row.netWorth, row.code)}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-          <p className="font-display tabular-nums mt-2.5 text-2xl font-extrabold tracking-tight text-slate-950">
-            {fmt(summary.monthlyIncome)}
-          </p>
-          <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-            <span className="tabular-nums">
-              {scopedIncomes.length} active {scopedIncomes.length === 1 ? 'stream' : 'streams'}
-            </span>
-            <button
-              type="button"
-              onClick={() => setOverviewTab('income')}
-              className="font-semibold text-slate-500 hover:text-indigo-600"
-            >
-              Manage →
-            </button>
-          </div>
-        </div>
 
-        {/* KPI 3: Monthly Spend */}
-        <div className="cp-surface cp-surface-hover rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <ArrowDownRight className="h-3.5 w-3.5 text-slate-600" />
-              Monthly Spend
-            </span>
-            <span
-              className={`tabular-nums rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                summary.safeToSpend >= 0
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-rose-50 text-rose-700'
-              }`}
-            >
-              {summary.safeToSpend >= 0
-                ? `Safe: ${fmt(summary.safeToSpend)}`
-                : `Over: ${fmt(Math.abs(summary.safeToSpend))}`}
-            </span>
+          {/* KPI 2: Monthly Income (Multi-Currency Stacked) */}
+          <div className="cp-surface cp-surface-hover rounded-2xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" />
+                Monthly Income
+              </span>
+              <button
+                type="button"
+                onClick={() => setOverviewTab('income')}
+                className="text-[10px] font-semibold text-emerald-700 hover:underline"
+              >
+                Manage →
+              </button>
+            </div>
+            <div className="mt-2.5 space-y-1.5">
+              {currencyKpiRows.map((row, idx) => (
+                <div key={row.code} className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-400">{row.code}</span>
+                  <span
+                    className={`font-display tabular-nums font-extrabold tracking-tight ${
+                      idx === 0 ? 'text-xl text-emerald-700' : 'text-sm text-emerald-700/90'
+                    }`}
+                  >
+                    {fmt(row.income, row.code)}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-          <p className="font-display tabular-nums mt-2.5 text-2xl font-extrabold tracking-tight text-slate-950">
-            {fmt(summary.totalSpent)}
-          </p>
-          <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-            <span className="tabular-nums">
-              Goal: {fmt(settings.savingsTarget)}
-            </span>
-            <button
-              type="button"
-              onClick={onOpenToolsDrawer}
-              className="font-semibold text-slate-500 hover:text-indigo-600"
-            >
-              Simulate →
-            </button>
-          </div>
-        </div>
 
-        {/* KPI 4: Upcoming Due in 7 Days */}
-        <button
-          type="button"
-          onClick={() => setOverviewTab('deadlines')}
-          className={`cp-surface cp-surface-hover rounded-2xl p-5 text-left ${
-            upcomingDueStats.overdueCount > 0 ? 'border-rose-200' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-              <CalendarClock
-                className={`h-3.5 w-3.5 ${
-                  upcomingDueStats.overdueCount > 0
-                    ? 'text-rose-600'
-                    : upcomingDueStats.dueSoonCount > 0
-                    ? 'text-amber-600'
-                    : 'text-emerald-600'
-                }`}
-              />
-              Upcoming Due (7d)
-            </span>
-            {upcomingDueStats.overdueCount > 0 ? (
-              <span className="tabular-nums rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
-                {upcomingDueStats.overdueCount} overdue
+          {/* KPI 3: Monthly Spend (Multi-Currency Stacked) */}
+          <div className="cp-surface cp-surface-hover rounded-2xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                <ArrowDownRight className="h-3.5 w-3.5 text-slate-600" />
+                Monthly Spend
               </span>
-            ) : upcomingDueStats.dueSoonCount > 0 ? (
-              <span className="tabular-nums rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                {upcomingDueStats.dueSoonCount} due soon
-              </span>
-            ) : (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                All clear
-              </span>
-            )}
+              <button
+                type="button"
+                onClick={openBudgetEditor}
+                className="text-[10px] font-semibold text-indigo-600 hover:underline"
+              >
+                Set Budgets
+              </button>
+            </div>
+            <div className="mt-2.5 space-y-1.5">
+              {currencyKpiRows.map((row, idx) => (
+                <div key={row.code} className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-400">{row.code}</span>
+                  <span
+                    className={`font-display tabular-nums font-extrabold tracking-tight ${
+                      idx === 0 ? 'text-xl text-slate-950' : 'text-sm text-slate-800'
+                    }`}
+                  >
+                    {fmt(row.spent, row.code)}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
-          <p className="font-display tabular-nums mt-2.5 text-2xl font-extrabold tracking-tight text-slate-950">
-            {fmt(upcomingDueStats.totalDue7d)}
-          </p>
-          <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-            <span className="tabular-nums">
-              Payables: {fmt(summary.totalPayablesOpen)}
-            </span>
-            <span className="font-semibold text-indigo-600">Review →</span>
-          </div>
-        </button>
+
+          {/* KPI 4: Upcoming Due in 7 Days (Multi-Currency Stacked) */}
+          <button
+            type="button"
+            onClick={() => setOverviewTab('deadlines')}
+            className={`cp-surface cp-surface-hover rounded-2xl p-4 text-left ${
+              totalOverdueAllFx > 0 ? 'border-rose-200' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                <CalendarClock
+                  className={`h-3.5 w-3.5 ${
+                    totalOverdueAllFx > 0
+                      ? 'text-rose-600'
+                      : totalDueSoonAllFx > 0
+                      ? 'text-amber-600'
+                      : 'text-emerald-600'
+                  }`}
+                />
+                Upcoming Due (7d)
+              </span>
+              {totalOverdueAllFx > 0 ? (
+                <span className="tabular-nums rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                  {totalOverdueAllFx} overdue
+                </span>
+              ) : totalDueSoonAllFx > 0 ? (
+                <span className="tabular-nums rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                  {totalDueSoonAllFx} due
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  All clear
+                </span>
+              )}
+            </div>
+            <div className="mt-2.5 space-y-1.5">
+              {currencyKpiRows.map((row, idx) => (
+                <div key={row.code} className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-400">{row.code}</span>
+                  <span
+                    className={`font-display tabular-nums font-extrabold tracking-tight ${
+                      idx === 0
+                        ? row.due7d > 0
+                          ? 'text-xl text-amber-700'
+                          : 'text-xl text-slate-950'
+                        : 'text-sm text-slate-800'
+                    }`}
+                  >
+                    {fmt(row.due7d, row.code)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </button>
+        </div>
       </section>
 
       {/* ==================== ROW 2: NORA AI COMMAND BAR + VISUALS ==================== */}
@@ -982,7 +1552,7 @@ export function Dashboard({
               type="text"
               value={noraCommand}
               onChange={(e) => setNoraCommand(e.target.value)}
-              placeholder={`Ask Nora AI or log spend (e.g., "Spent 65 ${currency} at Carrefour" or "Where is all my money?")`}
+              placeholder={`Ask Nora AI (short answers) or log spend (e.g., "Spent 65 ${currency} at Carrefour")`}
               className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white"
             />
             <button
@@ -997,15 +1567,9 @@ export function Dashboard({
 
           <div className="flex flex-wrap items-center gap-1.5">
             {[
-              { label: "Where's my money?", prompt: `Where is all my ${currency} money right now?` },
-              {
-                label: 'Control leaks',
-                prompt: `Where am I overspending in ${currency} and how can I control it?`,
-              },
-              {
-                label: '50/30/20 & goals',
-                prompt: `Give me my 50/30/20 breakdown, emergency fund status, and goal plan in ${currency}.`,
-              },
+              { label: "Where's my money?", prompt: `Where is all my ${currency} money?` },
+              { label: 'Control leaks', prompt: `How can I control overspending in ${currency}?` },
+              { label: 'Goal status', prompt: `How close am I to my ${currency} savings goal?` },
             ].map((chip) => (
               <button
                 key={chip.label}
@@ -1024,28 +1588,85 @@ export function Dashboard({
 
       {vf.budgetHealth && (
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Monthly Spend vs Budget Bar Chart */}
+          {/* Monthly Spend vs Budget Bar Chart + Inline Budget Editor (#6) */}
           <div className="cp-surface rounded-2xl p-5 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-sm font-bold text-slate-900">
-                  Monthly Spend vs Budget
+                  Monthly Expense Spend vs Budget ({currency})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Click any category bar to filter Recent Activity
+                  Set monthly category budgets or add your own custom expense categories
                 </p>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-indigo-600" />
-                  Spent
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-slate-200" />
-                  Budget
-                </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => (showBudgetEditor ? setShowBudgetEditor(false) : openBudgetEditor())}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  {showBudgetEditor ? 'Close Budgets' : 'Set Budgets'}
+                </button>
               </div>
             </div>
+
+            {/* Inline Budget Setter & Custom Category Creator (#6) */}
+            {showBudgetEditor && (
+              <form
+                onSubmit={handleSaveBudgets}
+                className="mt-3 space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5"
+              >
+                <p className="text-[11px] font-bold text-indigo-900">
+                  Edit Monthly Expense Budgets ({currency})
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {expenseCategories.map((cat) => (
+                    <div key={cat}>
+                      <label className="mb-0.5 block truncate text-[10px] font-semibold text-slate-600">
+                        {cat}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={budgetDrafts[cat] ?? String(settings.budgets[cat] ?? 0)}
+                        onChange={(e) =>
+                          setBudgetDrafts((prev) => ({ ...prev, [cat]: e.target.value }))
+                        }
+                        className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 gap-2 border-t border-indigo-200/70 pt-2.5 sm:grid-cols-12">
+                  <input
+                    type="text"
+                    value={newBudgetCat}
+                    onChange={(e) => setNewBudgetCat(e.target.value)}
+                    maxLength={40}
+                    placeholder="+ New custom expense category"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-6"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={newBudgetAmt}
+                    onChange={(e) => setNewBudgetAmt(e.target.value)}
+                    placeholder={`Budget (${currency})`}
+                    className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-3"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingBudgets}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 sm:col-span-3"
+                  >
+                    {savingBudgets ? 'Saving...' : 'Save Budgets'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="mt-5 flex gap-3">
               <div className="tabular-nums flex h-44 flex-col justify-between text-right text-[10px] font-medium text-slate-400">
@@ -1095,18 +1716,52 @@ export function Dashboard({
             </div>
           </div>
 
-          {/* Category Allocation Donut */}
+          {/* Explicit Expense / Income Category Breakdown Donut (#7) */}
           <div className="cp-surface flex flex-col justify-between rounded-2xl p-5 lg:col-span-5">
-            <div>
-              <h2 className="font-display text-sm font-bold text-slate-900">
-                Category Breakdown
-              </h2>
-              <p className="text-xs text-slate-500">Share of {currency} monthly spend</p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-sm font-bold text-slate-900">
+                  {pieMode === 'expense'
+                    ? 'Expense Category Breakdown'
+                    : 'Income Category Breakdown'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {pieMode === 'expense'
+                    ? `Share of ${currency} monthly expenses by category`
+                    : `Share of ${currency} monthly income by category`}
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setPieMode('expense')}
+                  className={`rounded-md px-2 py-1 transition ${
+                    pieMode === 'expense'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  Expenses
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPieMode('income')}
+                  className={`rounded-md px-2 py-1 transition ${
+                    pieMode === 'income'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  Income
+                </button>
+              </div>
             </div>
 
             {donutSegments.length === 0 ? (
               <div className="flex flex-1 items-center justify-center py-10 text-xs text-slate-400">
-                Add expenses to visualize category share.
+                {pieMode === 'expense'
+                  ? 'Add expenses to visualize expense categories.'
+                  : 'Add income sources to visualize income categories.'}
               </div>
             ) : (
               <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row">
@@ -1122,7 +1777,7 @@ export function Dashboard({
                     />
                     {donutSegments.map((seg) => (
                       <circle
-                        key={seg.category}
+                        key={seg.label}
                         cx="70"
                         cy="70"
                         r={donutRadius}
@@ -1136,7 +1791,9 @@ export function Dashboard({
                     ))}
                   </svg>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-[10px] font-medium text-slate-400">Total</span>
+                    <span className="text-[10px] font-medium text-slate-400">
+                      {pieMode === 'expense' ? 'Expenses' : 'Income'}
+                    </span>
                     <span className="font-display tabular-nums text-xs font-extrabold text-slate-900">
                       {fmt(donutTotal)}
                     </span>
@@ -1146,11 +1803,15 @@ export function Dashboard({
                 <div className="w-full flex-1 space-y-2">
                   {donutSegments.slice(0, 5).map((seg) => (
                     <button
-                      key={seg.category}
+                      key={seg.label}
                       type="button"
                       onClick={() => {
-                        onSelectCategory(selectedCategory === seg.category ? null : seg.category);
-                        setOverviewTab('activity');
+                        if (pieMode === 'expense') {
+                          onSelectCategory(selectedCategory === seg.label ? null : seg.label);
+                          setOverviewTab('activity');
+                        } else {
+                          setOverviewTab('income');
+                        }
                       }}
                       className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs transition hover:bg-slate-50"
                     >
@@ -1159,7 +1820,7 @@ export function Dashboard({
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{ backgroundColor: seg.color }}
                         />
-                        <span className="truncate font-medium text-slate-700">{seg.category}</span>
+                        <span className="truncate font-medium text-slate-700">{seg.label}</span>
                       </span>
                       <span className="tabular-nums shrink-0 font-semibold text-slate-900">
                         {seg.pct}%
@@ -1172,6 +1833,403 @@ export function Dashboard({
           </div>
         </section>
       )}
+
+      {/* ==================== PAYMENTS, RECEIVABLES, CARD DUES & INCOME INSIGHTS (#8, #13) ==================== */}
+      <section className="cp-surface rounded-2xl p-5">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+              <Clock className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="font-display text-sm font-bold text-slate-900">
+                Payments to Pay &amp; Money to Receive — Action Insights
+              </h2>
+              <p className="text-xs text-slate-500">
+                Credit cards, payables, receivables, recurring bills &amp; expected income with days left. Items stay marked <strong>Due</strong> until confirmed.
+              </p>
+            </div>
+          </div>
+          <span className="tabular-nums rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+            {dueCardsList.length + openPayablesList.length + openReceivablesList.length + activeBillsList.length} Active Dues
+          </span>
+        </div>
+
+        {/* Inline Account Confirmation Strip for Dashboard Insights (#8, #13) */}
+        {confirmAction && (
+          <div className="mb-4 rounded-xl border-2 border-emerald-300 bg-emerald-50/70 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-emerald-950">
+                {confirmAction.type === 'card'
+                  ? `Confirm Credit Card Payment — ${confirmAction.cardSummary.card.name} (${fmt(
+                      confirmAction.cardSummary.totalUsed,
+                      confirmAction.cardSummary.card.currency
+                    )}) paid from:`
+                  : `Confirm ${
+                      confirmAction.debt.kind === 'receivable' ? 'Received Into' : 'Paid From'
+                    } Account — ${confirmAction.debt.personName} (${fmt(
+                      confirmAction.debt.amount,
+                      confirmAction.debt.currency
+                    )}):`}
+              </p>
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-12">
+              <select
+                value={confirmMode}
+                onChange={(e) => {
+                  setConfirmMode(e.target.value as PaymentSource);
+                  setConfirmAccountId('');
+                }}
+                className="rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-semibold sm:col-span-4"
+              >
+                {(confirmAction.type === 'card' ||
+                (confirmAction.type === 'debt' && confirmAction.debt.kind === 'receivable')
+                  ? (['Bank', 'Savings', 'Cash'] as PaymentSource[])
+                  : PAYMENT_SOURCES
+                ).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+
+              {(confirmMode === 'Bank' || confirmMode === 'Savings') && (
+                <select
+                  value={confirmAccountId || confirmBanks[0]?.bank.id || ''}
+                  onChange={(e) => setConfirmAccountId(e.target.value)}
+                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-semibold sm:col-span-5"
+                >
+                  {confirmBanks.length === 0 ? (
+                    <option value="">Default {confirmTargetCur} {confirmMode}</option>
+                  ) : (
+                    confirmBanks.map((b) => (
+                      <option key={b.bank.id} value={b.bank.id}>
+                        {b.bank.bankName} ({b.bank.accountType})
+                      </option>
+                    ))
+                  )}
+                </select>
+              )}
+
+              {confirmMode === 'Credit Card' && (
+                <select
+                  value={confirmAccountId || confirmCards[0]?.card.id || ''}
+                  onChange={(e) => setConfirmAccountId(e.target.value)}
+                  className="rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-semibold sm:col-span-5"
+                >
+                  {confirmCards.map((c) => (
+                    <option key={c.card.id} value={c.card.id}>
+                      {c.card.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleConfirmInsightAction()}
+                className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 sm:col-span-3"
+              >
+                Confirm{' '}
+                {confirmAction.type === 'debt' && confirmAction.debt.kind === 'receivable'
+                  ? 'Received'
+                  : 'Paid'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* LEFT: TO BE PAID (Credit Cards + Payables + Recurring Bills) */}
+          <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5">
+            <p className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-rose-700">
+              <span>To Be Paid (Cards, Payables &amp; Bills)</span>
+              <span>{dueCardsList.length + openPayablesList.length + activeBillsList.length}</span>
+            </p>
+            {dueCardsList.length === 0 &&
+            openPayablesList.length === 0 &&
+            activeBillsList.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                No pending card payments, payables, or bills.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {dueCardsList.map((cs) => {
+                  const cd = getDaysUntilDueDay(cs.card.dueDay);
+                  return (
+                    <div
+                      key={`card-${cs.card.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 text-xs ring-1 ring-slate-200/80"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-900">{cs.card.name}</span>
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                            Card
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              cd.urgency === 'today' || cd.urgency === 'soon'
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-rose-50 text-rose-700'
+                            }`}
+                          >
+                            Due · {cd.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Statement due on day {cs.card.dueDay}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums font-extrabold text-slate-900">
+                          {fmt(cs.totalUsed, cs.card.currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmAction({ type: 'card', cardSummary: cs });
+                            setConfirmMode('Bank');
+                            setConfirmAccountId('');
+                          }}
+                          className="rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-800"
+                        >
+                          Mark Paid
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {openPayablesList.map((debt) => {
+                  const dl = getDeadlineInfo(debt.dueDate);
+                  return (
+                    <div
+                      key={`pay-${debt.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 text-xs ring-1 ring-slate-200/80"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-900">{debt.personName}</span>
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                            Payable
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              dl.urgency === 'overdue'
+                                ? 'bg-rose-100 text-rose-700'
+                                : dl.urgency === 'today' || dl.urgency === 'soon'
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            Due · {dl.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Pay by {debt.dueDate || 'No date'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums font-extrabold text-slate-900">
+                          {fmt(debt.amount, debt.currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmAction({ type: 'debt', debt });
+                            setConfirmMode('Bank');
+                            setConfirmAccountId('');
+                          }}
+                          className="rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-800"
+                        >
+                          Mark Paid
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {activeBillsList.slice(0, 4).map((bill) => {
+                  const dl = getDeadlineInfo(bill.nextDueDate);
+                  return (
+                    <div
+                      key={`bill-${bill.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 text-xs ring-1 ring-slate-200/80"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-900">{bill.name}</span>
+                          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            Bill
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              dl.urgency === 'overdue'
+                                ? 'bg-rose-100 text-rose-700'
+                                : dl.urgency === 'today' || dl.urgency === 'soon'
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            Due · {dl.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {bill.paymentAccountName
+                            ? `${bill.paymentSource} · ${bill.paymentAccountName}`
+                            : bill.paymentSource}{' '}
+                          · {bill.nextDueDate}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums font-extrabold text-slate-900">
+                          {fmt(bill.amount, bill.currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void onRecordBillPaid(bill)}
+                          className="rounded-lg bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-slate-800"
+                        >
+                          Mark Paid
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT: TO BE RECEIVED (Receivables + Expected Monthly Income) */}
+          <div className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5">
+            <p className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+              <span>To Be Received (Receivables &amp; Income)</span>
+              <span>{openReceivablesList.length + incomes.length}</span>
+            </p>
+            {openReceivablesList.length === 0 && incomes.length === 0 ? (
+              <p className="py-4 text-center text-xs text-slate-400">
+                No receivables or expected income streams yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {openReceivablesList.map((debt) => {
+                  const dl = getDeadlineInfo(debt.dueDate);
+                  return (
+                    <div
+                      key={`recv-${debt.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 text-xs ring-1 ring-slate-200/80"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="font-bold text-slate-900">{debt.personName}</span>
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Receivable
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              dl.urgency === 'overdue'
+                                ? 'bg-rose-100 text-rose-700'
+                                : dl.urgency === 'today' || dl.urgency === 'soon'
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-indigo-50 text-indigo-700'
+                            }`}
+                          >
+                            Due · {dl.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Receive by {debt.dueDate || 'No date'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums font-extrabold text-emerald-700">
+                          +{fmt(debt.amount, debt.currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmAction({ type: 'debt', debt });
+                            setConfirmMode('Bank');
+                            setConfirmAccountId('');
+                          }}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
+                        >
+                          Mark Received
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {incomes.slice(0, 5).map((inc) => {
+                  const isMarked = Boolean(receivedIncomeIds[inc.id]);
+                  return (
+                    <div
+                      key={`inc-${inc.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 text-xs ring-1 ring-slate-200/80"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-slate-900">{inc.name}</span>
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                            {inc.incomeType}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isMarked
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {isMarked ? 'Received' : 'Due / Expected'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {inc.depositAccountName
+                            ? `Into ${inc.depositAccountName}`
+                            : inc.depositAccountType
+                            ? `Into ${inc.depositAccountType}`
+                            : 'Monthly income stream'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums font-extrabold text-emerald-700">
+                          +{fmt(inc.amount, inc.currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReceivedIncomeIds((prev) => ({
+                              ...prev,
+                              [inc.id]: !prev[inc.id],
+                            }))
+                          }
+                          className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${
+                            isMarked
+                              ? 'bg-slate-200 text-slate-700'
+                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          }`}
+                        >
+                          {isMarked ? 'Undo' : 'Mark Received'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* ==================== ROW 3: SCANNABLE TABBED MODULES ==================== */}
       <section className="space-y-4">
@@ -1254,6 +2312,8 @@ export function Dashboard({
             currency={currency}
             enabledCurrencies={enabledCurrencies}
             debts={debts}
+            bankSummaries={allBankSummaries}
+            cardSummaries={allCardSummaries}
             totalReceivables={summary.totalReceivablesOpen}
             totalPayables={summary.totalPayablesOpen}
             canHide={false}
@@ -1269,7 +2329,10 @@ export function Dashboard({
             currency={currency}
             enabledCurrencies={enabledCurrencies}
             bills={bills}
+            bankSummaries={allBankSummaries}
+            cardSummaries={allCardSummaries}
             onAddBill={onAddBill}
+            onUpdateBill={onUpdateBill}
             onRecordBillPaid={onRecordBillPaid}
             onDeleteBill={onDeleteBill}
           />
@@ -1282,15 +2345,21 @@ export function Dashboard({
             showAllCurrencies={showAllCurrencies}
             assets={assets}
             assetCategories={assetCategories}
+            customSubCategories={settings.customAssetSubCategories || []}
             multiCurrency={mc}
             canHide={false}
             onHide={() => onToggleFeature('assets')}
             onAddCategory={onAddAssetCategory}
+            onRenameCategory={(oldN, newN) => onRenameCategory('asset', oldN, newN)}
+            onDeleteCategory={(name) => onDeleteCategory('asset', name)}
+            onAddSubCategory={onAddAssetSubCategory}
             onAddAsset={onAddAsset}
             onUpdateAsset={onUpdateAsset}
             onDeleteAsset={onDeleteAsset}
           />
         )}
+
+        {overviewTab === 'goals' && goalsSection}
 
         {overviewTab === 'income' && (
           <div className="space-y-5">
@@ -1300,32 +2369,25 @@ export function Dashboard({
               showAllCurrencies={showAllCurrencies}
               incomes={incomes}
               incomeCategories={incomeCategories}
+              bankSummaries={allBankSummaries}
               multiCurrency={mc}
               canHide={false}
               onHide={() => onToggleFeature('incomeSources')}
               onAddCategory={onAddIncomeCategory}
+              onRenameCategory={(oldN, newN) => onRenameCategory('income', oldN, newN)}
+              onDeleteCategory={(name) => onDeleteCategory('income', name)}
+              onQuickAddBank={onAddBank}
               onAddIncome={onAddIncomeSource}
               onUpdateIncome={onUpdateIncomeSource}
               onDeleteIncome={onDeleteIncomeSource}
             />
 
-            {/* Spending Control Signals */}
             <section className="cp-surface rounded-2xl p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                  <h3 className="font-display text-sm font-bold text-slate-900">
-                    Automated Control Signals
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateView('goals')}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
-                >
-                  <TrendingUp className="h-3.5 w-3.5" />
-                  View All Goals
-                </button>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-indigo-600" />
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  Automated Control Signals
+                </h3>
               </div>
               <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {summary.controlAlerts.map((alert, idx) => (

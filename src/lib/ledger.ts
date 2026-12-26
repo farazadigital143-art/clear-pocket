@@ -249,6 +249,34 @@ export interface TransactionRecord {
   createdAtMs?: number;
 }
 
+export const DEFAULT_ASSET_SUBCATEGORIES: Record<string, string[]> = {
+  Gold: ['24K Gold', '22K Gold', '21K Gold', '18K Gold', 'Gold Coin', 'Gold Bar'],
+  Silver: ['999 Silver Bar', 'Silver Coin', 'Silver Jewellery'],
+  Land: ['Residential Plot', 'Commercial Land', 'Agricultural Land'],
+  'Hotel / Property': ['Hotel', 'Apartment', 'Villa', 'Commercial Space', 'Resort'],
+  Stocks: ['Index Fund', 'ETF', 'Dividend Stock', 'Growth Stock'],
+  'Fixed Deposit': ['Bank FD', 'Recurring Deposit', 'Treasury Bond'],
+  Other: ['Private Equity', 'Business Stake', 'Collectible'],
+};
+
+export function getDaysUntilDueDay(dueDay: number): {
+  daysDiff: number;
+  label: string;
+  urgency: 'today' | 'soon' | 'normal';
+} {
+  const safeDay = Math.max(1, Math.min(31, Math.round(Number(dueDay) || 1)));
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let target = new Date(now.getFullYear(), now.getMonth(), safeDay);
+  if (target.getTime() < today.getTime()) {
+    target = new Date(now.getFullYear(), now.getMonth() + 1, safeDay);
+  }
+  const daysDiff = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (daysDiff === 0) return { daysDiff: 0, label: 'Due today', urgency: 'today' };
+  if (daysDiff <= 7) return { daysDiff, label: `${daysDiff}d left`, urgency: 'soon' };
+  return { daysDiff, label: `${daysDiff}d left`, urgency: 'normal' };
+}
+
 export interface IncomeSourceRecord {
   id: string;
   ownerId: string;
@@ -256,6 +284,9 @@ export interface IncomeSourceRecord {
   incomeType: string;
   amount: number;
   currency: Currency;
+  depositAccountType?: PaymentSource;
+  depositAccountId?: string;
+  depositAccountName?: string;
   createdAtMs?: number;
 }
 
@@ -264,6 +295,7 @@ export interface AssetHoldingRecord {
   ownerId: string;
   name: string;
   assetType: string;
+  subCategory?: string;
   quantity: string;
   weightGrams?: number;
   karat?: string;
@@ -281,11 +313,12 @@ export interface AssetHoldingRecord {
 export const ADMIN_EMAIL = 'farazadigital143@gmail.com';
 
 export type UserRole = 'admin' | 'user';
-export type BankAccountType = 'Current' | 'Savings' | 'Salary' | 'Business';
+export type BankAccountType = 'Current' | 'Savings' | 'Salary' | 'Business' | 'Debit Card';
 export const BANK_ACCOUNT_TYPES: BankAccountType[] = [
   'Salary',
   'Current',
   'Savings',
+  'Debit Card',
   'Business',
 ];
 
@@ -332,6 +365,7 @@ export interface BankAccountRecord {
 
 export interface BankSummary {
   bank: BankAccountRecord;
+  monthlyIncome?: number;
   monthlySpend: number;
   currentBalance: number;
 }
@@ -346,6 +380,8 @@ export interface RecurringBillRecord {
   frequency: BillFrequency;
   nextDueDate: string;
   paymentSource: PaymentSource;
+  paymentAccountId?: string;
+  paymentAccountName?: string;
   active: boolean;
   createdAtMs?: number;
 }
@@ -360,6 +396,9 @@ export interface DebtLedgerRecord {
   dueDate: string;
   status: 'open' | 'settled';
   note: string;
+  settledPaymentSource?: PaymentSource;
+  settledAccountId?: string;
+  settledAccountName?: string;
   createdAtMs?: number;
 }
 
@@ -385,6 +424,7 @@ export interface UserSettings {
   customExpenseCategories: string[];
   customIncomeCategories: string[];
   customAssetCategories: string[];
+  customAssetSubCategories?: string[];
   customCurrencies?: string[];
   currencyRates?: Record<string, number>;
 }
@@ -1219,6 +1259,11 @@ export function computeLedgerSummary(
             .reduce((s, a) => s + Number(a.value || 0), 0) * 100
         ) / 100;
 
+      const cIncomes = incomes.filter((i) => normalizeCurrencyCode(i.currency, 'AED') === code);
+      const cSettledDebts = debts.filter(
+        (d) => normalizeCurrencyCode(d.currency, 'AED') === code && d.status === 'settled'
+      );
+
       const banksVal =
         Math.round(
           banks
@@ -1231,7 +1276,26 @@ export function computeLedgerSummary(
                     (t.paymentAccountId === b.id || t.paymentAccountName === b.bankName)
                 )
                 .reduce((acc, t) => acc + Number(t.amount || 0), 0);
-              return s + (Number(b.openingBalance || 0) - bankSpend);
+              const bankDeposits = cIncomes
+                .filter(
+                  (i) => i.depositAccountId === b.id || i.depositAccountName === b.bankName
+                )
+                .reduce((acc, i) => acc + Number(i.amount || 0), 0);
+              const settledRecv = cSettledDebts
+                .filter(
+                  (d) =>
+                    d.kind === 'receivable' &&
+                    (d.settledAccountId === b.id || d.settledAccountName === b.bankName)
+                )
+                .reduce((acc, d) => acc + Number(d.amount || 0), 0);
+              const settledPay = cSettledDebts
+                .filter(
+                  (d) =>
+                    d.kind === 'payable' &&
+                    (d.settledAccountId === b.id || d.settledAccountName === b.bankName)
+                )
+                .reduce((acc, d) => acc + Number(d.amount || 0), 0);
+              return s + (Number(b.openingBalance || 0) + bankDeposits + settledRecv - bankSpend - settledPay);
             }, 0) * 100
         ) / 100;
 
@@ -1283,6 +1347,7 @@ export function computeLedgerSummary(
     .filter(
       (entry) =>
         entry.code === cur ||
+        (settings.customCurrencies || []).includes(entry.code) ||
         entry.income > 0 ||
         entry.spent > 0 ||
         entry.assets > 0 ||
@@ -1447,6 +1512,10 @@ export function computeLedgerSummary(
     };
   });
 
+  const scopedSettledDebts = debts.filter(
+    (d) => normalizeCurrencyCode(d.currency, 'AED') === cur && d.status === 'settled'
+  );
+
   const bankSummaries: BankSummary[] = scopedBanks.map((bank) => {
     const monthlySpend = scopedTx
       .filter(
@@ -1455,9 +1524,35 @@ export function computeLedgerSummary(
           (t.paymentAccountId === bank.id || t.paymentAccountName === bank.bankName)
       )
       .reduce((s, t) => s + Number(t.amount || 0), 0);
-    const currentBalance = Math.round((Number(bank.openingBalance || 0) - monthlySpend) * 100) / 100;
+    const monthlyBankIncome = scopedIncomes
+      .filter((i) => i.depositAccountId === bank.id || i.depositAccountName === bank.bankName)
+      .reduce((s, i) => s + Number(i.amount || 0), 0);
+    const settledRecv = scopedSettledDebts
+      .filter(
+        (d) =>
+          d.kind === 'receivable' &&
+          (d.settledAccountId === bank.id || d.settledAccountName === bank.bankName)
+      )
+      .reduce((s, d) => s + Number(d.amount || 0), 0);
+    const settledPay = scopedSettledDebts
+      .filter(
+        (d) =>
+          d.kind === 'payable' &&
+          (d.settledAccountId === bank.id || d.settledAccountName === bank.bankName)
+      )
+      .reduce((s, d) => s + Number(d.amount || 0), 0);
+    const currentBalance =
+      Math.round(
+        (Number(bank.openingBalance || 0) +
+          monthlyBankIncome +
+          settledRecv -
+          monthlySpend -
+          settledPay) *
+          100
+      ) / 100;
     return {
       bank,
+      monthlyIncome: Math.round(monthlyBankIncome * 100) / 100,
       monthlySpend: Math.round(monthlySpend * 100) / 100,
       currentBalance,
     };

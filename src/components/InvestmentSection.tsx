@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  DEFAULT_ASSET_SUBCATEGORIES,
   GOLD_KARATS,
   computeAssetMonthlyProfitShare,
   formatCurrency,
@@ -25,13 +26,18 @@ interface InvestmentSectionProps {
   showAllCurrencies: boolean;
   assets: AssetHoldingRecord[];
   assetCategories: string[];
+  customSubCategories?: string[];
   multiCurrency: MultiCurrencyTotals;
   canHide: boolean;
   onHide: () => Promise<void>;
   onAddCategory: (name: string) => Promise<void>;
+  onRenameCategory?: (oldName: string, newName: string) => Promise<void>;
+  onDeleteCategory?: (name: string) => Promise<void>;
+  onAddSubCategory?: (name: string) => Promise<void>;
   onAddAsset: (data: {
     name: string;
     assetType: string;
+    subCategory?: string;
     quantity: string;
     weightGrams: number;
     karat: string;
@@ -57,10 +63,14 @@ export function InvestmentSection({
   showAllCurrencies,
   assets,
   assetCategories,
+  customSubCategories = [],
   multiCurrency,
   canHide,
   onHide,
   onAddCategory,
+  onRenameCategory,
+  onDeleteCategory,
+  onAddSubCategory,
   onAddAsset,
   onUpdateAsset,
   onDeleteAsset,
@@ -69,10 +79,16 @@ export function InvestmentSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showNewCat, setShowNewCat] = useState(false);
   const [newCatDraft, setNewCatDraft] = useState('');
+  const [showManageCats, setShowManageCats] = useState(false);
+  const [editingCat, setEditingCat] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   // Form fields
   const [assetCurrency, setAssetCurrency] = useState<Currency>(currency);
   const [assetType, setAssetType] = useState<string>('Gold');
+  const [subCategory, setSubCategory] = useState<string>('22K Gold');
+  const [showNewSubCat, setShowNewSubCat] = useState(false);
+  const [newSubCatDraft, setNewSubCatDraft] = useState('');
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('');
   const [weightGrams, setWeightGrams] = useState('');
@@ -99,10 +115,28 @@ export function InvestmentSection({
 
   const isPreciousMetal = /^(gold|silver)$/i.test(assetType);
 
+  const selectableCategories = Array.from(
+    new Set([...assetCategories, ...(assetType ? [assetType] : [])])
+  );
+
+  const presetSubCats = DEFAULT_ASSET_SUBCATEGORIES[assetType] || [];
+  const existingAssetSubCats = assets
+    .filter((a) => a.assetType === assetType && a.subCategory)
+    .map((a) => String(a.subCategory));
+  const subCategoryOptions = Array.from(
+    new Set([
+      ...presetSubCats,
+      ...customSubCategories,
+      ...existingAssetSubCats,
+      ...(subCategory ? [subCategory] : []),
+    ])
+  );
+
   function resetForm() {
     setEditingId(null);
     setAssetCurrency(currency);
     setAssetType('Gold');
+    setSubCategory('22K Gold');
     setName('');
     setQuantity('');
     setWeightGrams('');
@@ -120,6 +154,7 @@ export function InvestmentSection({
     setEditingId(asset.id);
     setAssetCurrency(asset.currency);
     setAssetType(asset.assetType);
+    setSubCategory(asset.subCategory || '');
     setName(asset.name);
     setQuantity(asset.quantity || '');
     setWeightGrams(asset.weightGrams ? String(asset.weightGrams) : '');
@@ -143,11 +178,52 @@ export function InvestmentSection({
     setShowNewCat(false);
   }
 
+  async function handleRenameCatSubmit(oldName: string) {
+    const cleaned = renameDraft.trim().slice(0, 40);
+    if (!cleaned || cleaned === oldName || !onRenameCategory) {
+      setEditingCat(null);
+      return;
+    }
+    await onRenameCategory(oldName, cleaned);
+    if (assetType === oldName) setAssetType(cleaned);
+    setEditingCat(null);
+    setRenameDraft('');
+  }
+
+  async function handleCreateSubCategory() {
+    const cleaned = newSubCatDraft.trim().slice(0, 40);
+    if (!cleaned) return;
+    if (onAddSubCategory) {
+      await onAddSubCategory(cleaned);
+    }
+    setSubCategory(cleaned);
+    setNewSubCatDraft('');
+    setShowNewSubCat(false);
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmedName = name.trim().slice(0, 80);
     const numVal = Number(value);
     if (!trimmedName || !Number.isFinite(numVal) || numVal <= 0) return;
+
+    let chosenCat = assetType.trim().slice(0, 40) || 'Gold';
+    if (showNewCat && newCatDraft.trim()) {
+      chosenCat = newCatDraft.trim().slice(0, 40);
+      await onAddCategory(chosenCat);
+      setAssetType(chosenCat);
+      setNewCatDraft('');
+      setShowNewCat(false);
+    }
+
+    let chosenSub = subCategory.trim().slice(0, 40);
+    if (showNewSubCat && newSubCatDraft.trim()) {
+      chosenSub = newSubCatDraft.trim().slice(0, 40);
+      if (onAddSubCategory) await onAddSubCategory(chosenSub);
+      setSubCategory(chosenSub);
+      setNewSubCatDraft('');
+      setShowNewSubCat(false);
+    }
 
     const grams = Math.max(0, Number(weightGrams || 0));
     const buyPrice = Math.max(0, Number(purchasePrice || 0));
@@ -163,7 +239,8 @@ export function InvestmentSection({
       setSaving(true);
       const payload = {
         name: trimmedName,
-        assetType: assetType.trim().slice(0, 40) || 'Other',
+        assetType: chosenCat,
+        subCategory: chosenSub,
         quantity: computedQty,
         weightGrams: grams,
         karat: isPreciousMetal ? karat : '',
@@ -216,13 +293,17 @@ export function InvestmentSection({
     }
   }
 
-  // Live preview of monthly profit share in form
   const formNetProfit = Number(monthlyRevenue || 0) - Number(monthlyExpense || 0);
   const formRatio = Math.min(100, Math.max(0, Number(shareRatio === '' ? 100 : shareRatio)));
   const formUserProfit = Math.round(formNetProfit * (formRatio / 100) * 100) / 100;
 
+  const portfolioLine = (multiCurrency.byCurrency || [])
+    .filter((row) => row.assets > 0 || enabledCurrencies.includes(row.code))
+    .map((row) => formatCurrency(row.assets, row.code))
+    .join(' · ');
+
   return (
-    <section className="rounded-2xl border border-[#E6E9F4] bg-white p-5 shadow-[0_2px_10px_rgba(30,41,59,0.03)]">
+    <section className="cp-surface rounded-2xl p-5">
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
@@ -230,18 +311,11 @@ export function InvestmentSection({
             <Coins className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="font-display text-sm font-bold text-slate-900">
               Asset Investments (Gold, Silver, Land, Hotels &amp; More)
             </h2>
-            <p className="text-xs text-slate-500">
-              Combined Portfolio:{' '}
-              <span className="tabular-nums font-bold text-slate-800">
-                {formatCurrency(multiCurrency.aedAssets, 'AED')}
-              </span>{' '}
-              +{' '}
-              <span className="tabular-nums font-bold text-slate-800">
-                {formatCurrency(multiCurrency.inrAssets, 'INR')}
-              </span>
+            <p className="tabular-nums text-xs text-slate-500">
+              Portfolio: <span className="font-bold text-slate-800">{portfolioLine || formatCurrency(multiCurrency.aedAssets, 'AED')}</span>
             </p>
           </div>
         </div>
@@ -256,7 +330,7 @@ export function InvestmentSection({
                 setShowForm((v) => !v);
               }
             }}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#525CEB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#434CD8]"
+            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-3.5 w-3.5" />
             {showForm ? 'Close' : 'Add Investment'}
@@ -279,38 +353,170 @@ export function InvestmentSection({
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="mb-5 space-y-3 rounded-2xl border border-indigo-200 bg-[#F7F8FF] p-4"
+          className="mb-5 space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold text-[#434CD8]">
+            <p className="text-xs font-bold text-indigo-800">
               {editingId ? 'Edit Investment Holding' : 'New Investment Holding'}
             </p>
-            <button
-              type="button"
-              onClick={() => setShowNewCat((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#525CEB] hover:underline"
-            >
-              <Plus className="h-3 w-3" />
-              Add Custom Investment Category
-            </button>
+            <div className="flex items-center gap-3">
+              {onRenameCategory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowManageCats((v) => !v);
+                    setShowNewCat(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-indigo-700"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Modify Categories
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewCat((v) => !v);
+                  setShowManageCats(false);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+              >
+                <Plus className="h-3 w-3" />
+                Add Category
+              </button>
+            </div>
           </div>
+
+          {showManageCats && (
+            <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2.5">
+              <p className="text-[10px] font-semibold uppercase text-slate-400">
+                Rename or delete investment categories
+              </p>
+              {selectableCategories.map((cat) => (
+                <div
+                  key={cat}
+                  className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 text-xs"
+                >
+                  {editingCat === cat ? (
+                    <div className="flex flex-1 items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        maxLength={40}
+                        className="flex-1 rounded border border-indigo-300 bg-white px-2 py-0.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleRenameCatSubmit(cat)}
+                        className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="font-medium text-slate-800">{cat}</span>
+                      <div className="flex items-center gap-1">
+                        {onRenameCategory && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCat(cat);
+                              setRenameDraft(cat);
+                            }}
+                            className="rounded p-1 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        )}
+                        {onDeleteCategory && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteCategory(cat)}
+                            className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Category Pills */}
           <div className="flex flex-wrap gap-1.5">
-            {assetCategories.map((cat) => (
+            {selectableCategories.map((cat) => (
               <button
                 key={cat}
                 type="button"
-                onClick={() => setAssetType(cat)}
+                onClick={() => {
+                  setAssetType(cat);
+                  const nextPresets = DEFAULT_ASSET_SUBCATEGORIES[cat] || [];
+                  setSubCategory(nextPresets[0] || '');
+                }}
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                   assetType === cat
-                    ? 'bg-[#525CEB] text-white'
+                    ? 'bg-indigo-600 text-white'
                     : 'border border-indigo-100 bg-white text-slate-700 hover:bg-indigo-50'
                 }`}
               >
                 {cat}
               </button>
             ))}
+          </div>
+
+          {/* Subcategory Picker + Custom Subcategory (#15) */}
+          <div className="rounded-xl border border-slate-200/90 bg-white p-3">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="text-[11px] font-bold text-slate-700">
+                Subcategory for {assetType} <span className="font-normal text-slate-400">(e.g. 22K Gold, 24K Gold, Hotel, Villa)</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowNewSubCat((v) => !v)}
+                className="inline-flex items-center gap-0.5 text-[11px] font-bold text-indigo-600 hover:underline"
+              >
+                <Plus className="h-3 w-3" />
+                Add Subcategory
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={subCategory}
+                onChange={(e) => setSubCategory(e.target.value)}
+                className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+              >
+                <option value="">None / General</option>
+                {subCategoryOptions.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {showNewSubCat && (
+              <div className="mt-2 flex gap-2">
+                <input
+                  type="text"
+                  value={newSubCatDraft}
+                  onChange={(e) => setNewSubCatDraft(e.target.value)}
+                  maxLength={40}
+                  placeholder="e.g., 22K Coin, Beach Resort, Boutique Hotel"
+                  className="flex-1 rounded-lg border border-indigo-200 bg-indigo-50/40 px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleCreateSubCategory()}
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  Add
+                </button>
+              </div>
+            )}
           </div>
 
           {showNewCat && (
@@ -588,12 +794,17 @@ export function InvestmentSection({
                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ring-1 ${
                           isMetal
                             ? 'bg-amber-100 text-amber-900 ring-amber-300/70'
-                            : 'bg-[#EEF0FF] text-[#434CD8] ring-indigo-200/70'
+                            : 'bg-indigo-50 text-indigo-700 ring-indigo-200/70'
                         }`}
                       >
                         <Landmark className="h-3 w-3" />
                         {asset.assetType}
                       </span>
+                      {asset.subCategory && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/70">
+                          {asset.subCategory}
+                        </span>
+                      )}
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
                         {asset.currency}
                       </span>

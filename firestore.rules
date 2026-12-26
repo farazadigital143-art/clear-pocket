@@ -107,7 +107,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['ownerId', 'bankName', 'accountType', 'openingBalance', 'currency', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 80
-        && data.accountType is string && data.accountType in ['Current', 'Savings', 'Salary', 'Business']
+        && data.accountType is string && data.accountType in ['Current', 'Savings', 'Salary', 'Business', 'Debit Card']
         && data.openingBalance is number && data.openingBalance >= 0 && data.openingBalance <= 1000000000
         && isValidCurrency(data.currency)
         && data.createdAt is timestamp;
@@ -132,21 +132,25 @@ service cloud.firestore {
 
     function isValidIncome(data) {
       return data.keys().hasAll(['ownerId', 'name', 'incomeType', 'amount', 'currency', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'name', 'incomeType', 'amount', 'currency', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'incomeType', 'amount', 'currency', 'depositAccountType', 'depositAccountId', 'depositAccountName', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.incomeType is string && data.incomeType.size() >= 1 && data.incomeType.size() <= 40
         && data.amount is number && data.amount > 0 && data.amount <= 100000000
         && isValidCurrency(data.currency)
+        && (!('depositAccountType' in data) || isValidPaymentSource(data.depositAccountType))
+        && (!('depositAccountId' in data) || (data.depositAccountId is string && data.depositAccountId.size() <= 128))
+        && (!('depositAccountName' in data) || (data.depositAccountName is string && data.depositAccountName.size() <= 80))
         && data.createdAt is timestamp;
     }
 
     function isValidAsset(data) {
       return data.keys().hasAll(['ownerId', 'name', 'assetType', 'quantity', 'value', 'currency', 'note', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'name', 'assetType', 'quantity', 'weightGrams', 'karat', 'value', 'purchasePrice', 'purchaseDate', 'monthlyRevenue', 'monthlyExpense', 'shareRatio', 'currency', 'note', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'assetType', 'subCategory', 'quantity', 'weightGrams', 'karat', 'value', 'purchasePrice', 'purchaseDate', 'monthlyRevenue', 'monthlyExpense', 'shareRatio', 'currency', 'note', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.assetType is string && data.assetType.size() >= 1 && data.assetType.size() <= 40
+        && (!('subCategory' in data) || (data.subCategory is string && data.subCategory.size() <= 40))
         && data.quantity is string && data.quantity.size() <= 40
         && (!('weightGrams' in data) || (data.weightGrams is number && data.weightGrams >= 0 && data.weightGrams <= 100000000))
         && (!('karat' in data) || (data.karat is string && data.karat.size() <= 20))
@@ -175,7 +179,7 @@ service cloud.firestore {
 
     function isValidBill(data) {
       return data.keys().hasAll(['ownerId', 'name', 'billType', 'amount', 'currency', 'frequency', 'nextDueDate', 'paymentSource', 'active', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'name', 'billType', 'amount', 'currency', 'frequency', 'nextDueDate', 'paymentSource', 'active', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'billType', 'amount', 'currency', 'frequency', 'nextDueDate', 'paymentSource', 'paymentAccountId', 'paymentAccountName', 'active', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.billType is string && data.billType.size() >= 1 && data.billType.size() <= 40
@@ -184,13 +188,15 @@ service cloud.firestore {
         && data.frequency is string && data.frequency in ['Monthly', 'Quarterly', 'Yearly', 'Weekly']
         && isValidDateString(data.nextDueDate)
         && isValidPaymentSource(data.paymentSource)
+        && (!('paymentAccountId' in data) || (data.paymentAccountId is string && data.paymentAccountId.size() <= 128))
+        && (!('paymentAccountName' in data) || (data.paymentAccountName is string && data.paymentAccountName.size() <= 80))
         && data.active is bool
         && data.createdAt is timestamp;
     }
 
     function isValidDebt(data) {
       return data.keys().hasAll(['ownerId', 'kind', 'personName', 'amount', 'currency', 'dueDate', 'status', 'note', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'kind', 'personName', 'amount', 'currency', 'dueDate', 'status', 'note', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'kind', 'personName', 'amount', 'currency', 'dueDate', 'status', 'note', 'settledPaymentSource', 'settledAccountId', 'settledAccountName', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.kind is string && data.kind in ['receivable', 'payable']
         && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 80
@@ -199,6 +205,9 @@ service cloud.firestore {
         && isValidOptionalDateString(data.dueDate)
         && data.status is string && data.status in ['open', 'settled']
         && data.note is string && data.note.size() <= 200
+        && (!('settledPaymentSource' in data) || isValidPaymentSource(data.settledPaymentSource))
+        && (!('settledAccountId' in data) || (data.settledAccountId is string && data.settledAccountId.size() <= 128))
+        && (!('settledAccountName' in data) || (data.settledAccountName is string && data.settledAccountName.size() <= 80))
         && data.createdAt is timestamp;
     }
 
@@ -215,7 +224,7 @@ service cloud.firestore {
 
     function isValidSettings(data) {
       return data.keys().hasAll(['ownerId', 'currency', 'monthlyIncome', 'savingsTarget', 'budgets', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'currency', 'customCurrencies', 'currencyRates', 'monthlyIncome', 'savingsTarget', 'fxAedToInr', 'budgets', 'visibleFeatures', 'customExpenseCategories', 'customIncomeCategories', 'customAssetCategories', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'currency', 'customCurrencies', 'currencyRates', 'monthlyIncome', 'savingsTarget', 'fxAedToInr', 'budgets', 'visibleFeatures', 'customExpenseCategories', 'customIncomeCategories', 'customAssetCategories', 'customAssetSubCategories', 'updatedAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && isValidCurrency(data.currency)
         && (!('customCurrencies' in data) || (data.customCurrencies is list && data.customCurrencies.size() <= 12))
@@ -228,6 +237,7 @@ service cloud.firestore {
         && (!('customExpenseCategories' in data) || (data.customExpenseCategories is list && data.customExpenseCategories.size() <= 30))
         && (!('customIncomeCategories' in data) || (data.customIncomeCategories is list && data.customIncomeCategories.size() <= 30))
         && (!('customAssetCategories' in data) || (data.customAssetCategories is list && data.customAssetCategories.size() <= 30))
+        && (!('customAssetSubCategories' in data) || (data.customAssetSubCategories is list && data.customAssetSubCategories.size() <= 40))
         && data.updatedAt is timestamp;
     }
 

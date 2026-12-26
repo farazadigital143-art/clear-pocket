@@ -44,7 +44,7 @@
     },
     "IncomeSource": {
       "title": "IncomeSource",
-      "description": "Editable monthly income stream supporting custom categories in AED or INR.",
+      "description": "Editable monthly income stream with custom categories and destination account (Bank, Debit Card, Savings, Cash).",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -52,18 +52,22 @@
         "incomeType": { "type": "string", "maxLength": 40 },
         "amount": { "type": "number" },
         "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "depositAccountType": { "type": "string", "pattern": "^(Bank|Cash|Credit Card|Savings|Loan)$" },
+        "depositAccountId": { "type": "string", "maxLength": 128 },
+        "depositAccountName": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string" }
       },
       "required": ["ownerId", "name", "incomeType", "amount", "currency", "createdAt"]
     },
     "AssetHolding": {
       "title": "AssetHolding",
-      "description": "Investment holding supporting Gold grams/karats top-ups, purchase price/date, and business/hotel profit share.",
+      "description": "Investment holding supporting subcategories (22K/24K Gold, Hotel, Villa), grams/karats top-ups, purchase price/date, and business/hotel profit share.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 80 },
         "assetType": { "type": "string", "maxLength": 40 },
+        "subCategory": { "type": "string", "maxLength": 40 },
         "quantity": { "type": "string", "maxLength": 40 },
         "weightGrams": { "type": "number" },
         "karat": { "type": "string", "maxLength": 20 },
@@ -96,12 +100,12 @@
     },
     "BankAccount": {
       "title": "BankAccount",
-      "description": "User-owned bank account tracking bank name, account type, opening balance, and linked bank spends.",
+      "description": "User-owned bank, savings, or debit card account tracking opening balance and linked cashflows.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
         "bankName": { "type": "string", "maxLength": 80 },
-        "accountType": { "type": "string", "pattern": "^(Current|Savings|Salary|Business)$" },
+        "accountType": { "type": "string", "pattern": "^(Current|Savings|Salary|Business|Debit Card)$" },
         "openingBalance": { "type": "number" },
         "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
         "createdAt": { "type": "string" }
@@ -110,7 +114,7 @@
     },
     "RecurringBill": {
       "title": "RecurringBill",
-      "description": "Recurring subscription or periodical bill (telephone, loans, Netflix, utilities, etc.).",
+      "description": "Editable recurring subscription or periodical bill linked to exact bank or credit card.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -121,6 +125,8 @@
         "frequency": { "type": "string", "pattern": "^(Monthly|Quarterly|Yearly|Weekly)$" },
         "nextDueDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
         "paymentSource": { "type": "string", "pattern": "^(Bank|Cash|Credit Card|Savings|Loan)$" },
+        "paymentAccountId": { "type": "string", "maxLength": 128 },
+        "paymentAccountName": { "type": "string", "maxLength": 80 },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string" }
       },
@@ -128,7 +134,7 @@
     },
     "DebtLedgerItem": {
       "title": "DebtLedgerItem",
-      "description": "Personal account payable or receivable with explicit deadline date for pending-days tracking.",
+      "description": "Personal account payable or receivable with explicit deadline date and settlement account confirmation.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -139,13 +145,16 @@
         "dueDate": { "type": "string", "maxLength": 10 },
         "status": { "type": "string", "pattern": "^(open|settled)$" },
         "note": { "type": "string", "maxLength": 200 },
+        "settledPaymentSource": { "type": "string", "pattern": "^(Bank|Cash|Credit Card|Savings|Loan)$" },
+        "settledAccountId": { "type": "string", "maxLength": 128 },
+        "settledAccountName": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string" }
       },
       "required": ["ownerId", "kind", "personName", "amount", "currency", "dueDate", "status", "note", "createdAt"]
     },
     "CustomTracker": {
       "title": "CustomTracker",
-      "description": "User-added custom financial tracker widget.",
+      "description": "User-added per-currency financial goal tracker with achievement status.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -159,7 +168,7 @@
     },
     "UserSettings": {
       "title": "UserSettings",
-      "description": "Per-user preferences, custom currencies & FX rates, custom categories, budgets, and visible feature toggles.",
+      "description": "Per-user preferences, custom currencies & FX rates, custom categories & subcategories, budgets, and visible feature toggles.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -174,6 +183,7 @@
         "customExpenseCategories": { "type": "array" },
         "customIncomeCategories": { "type": "array" },
         "customAssetCategories": { "type": "array" },
+        "customAssetSubCategories": { "type": "array" },
         "updatedAt": { "type": "string" }
       },
       "required": ["ownerId", "currency", "monthlyIncome", "savingsTarget", "budgets", "updatedAt"]

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Check, Globe2, MapPin, Plus, X } from 'lucide-react';
+import { Check, Globe2, MapPin, Plus, Trash2, X } from 'lucide-react';
 import {
   BUILT_IN_CURRENCIES,
   detectRegionCurrency,
@@ -11,15 +11,33 @@ interface AddCurrencyModalProps {
   enabledCurrencies: string[];
   onClose: () => void;
   onAddCurrency: (code: string, ratePerAed?: number) => Promise<void>;
+  onRemoveCurrency?: (code: string) => Promise<void>;
 }
 
-const POPULAR_CODES = ['AED', 'INR', 'USD', 'EUR', 'GBP', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'CAD', 'AUD', 'SGD', 'PKR', 'PHP'];
+const POPULAR_CODES = [
+  'AED',
+  'INR',
+  'USD',
+  'EUR',
+  'GBP',
+  'SAR',
+  'QAR',
+  'KWD',
+  'OMR',
+  'BHD',
+  'CAD',
+  'AUD',
+  'SGD',
+  'PKR',
+  'PHP',
+];
 
 export function AddCurrencyModal({
   isOpen,
   enabledCurrencies,
   onClose,
   onAddCurrency,
+  onRemoveCurrency,
 }: AddCurrencyModalProps) {
   const [customCode, setCustomCode] = useState('');
   const [customRate, setCustomRate] = useState('1');
@@ -34,7 +52,16 @@ export function AddCurrencyModal({
       setSaving(true);
       const preset = BUILT_IN_CURRENCIES[code];
       await onAddCurrency(code, preset?.ratePerAed);
-      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRemove(code: string) {
+    if (!onRemoveCurrency || enabledCurrencies.length <= 1) return;
+    try {
+      setSaving(true);
+      await onRemoveCurrency(code);
     } finally {
       setSaving(false);
     }
@@ -50,7 +77,6 @@ export function AddCurrencyModal({
       await onAddCurrency(norm, Number.isFinite(rate) && rate > 0 ? rate : 1);
       setCustomCode('');
       setCustomRate('1');
-      onClose();
     } finally {
       setSaving(false);
     }
@@ -58,27 +84,27 @@ export function AddCurrencyModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="add-currency-title"
+      aria-label="Manage Currencies"
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#DCE1F9] bg-white p-5 shadow-2xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF0FF] text-[#525CEB]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
               <Globe2 className="h-5 w-5" />
             </div>
             <div>
-              <h2 id="add-currency-title" className="text-base font-extrabold text-slate-900">
-                Add or Switch Currency
+              <h2 className="font-display text-base font-bold text-slate-900">
+                Manage Currencies
               </h2>
               <p className="text-xs text-slate-500">
-                Default AED, auto-detect by region, or add any world currency.
+                Add or remove currencies shown across KPIs, Cashflow &amp; forms.
               </p>
             </div>
           </div>
@@ -86,90 +112,122 @@ export function AddCurrencyModal({
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Close currency modal"
+            aria-label="Close modal"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Region Auto-Detect Quick Button */}
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => handleQuickAdd(detected.code)}
-          className="mb-4 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-left text-xs transition hover:bg-emerald-50"
-        >
-          <span className="flex items-center gap-2 font-bold text-emerald-900">
-            <MapPin className="h-4 w-4 text-emerald-600" />
-            Use My Region: {detected.regionLabel}
-          </span>
-          <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
-            Activate {detected.code}
-          </span>
-        </button>
-
-        {/* Popular Currencies Grid */}
-        <div className="mb-4">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-            Popular Currencies (Click to Add &amp; Switch)
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            {POPULAR_CODES.map((code) => {
-              const info = BUILT_IN_CURRENCIES[code];
-              const already = enabledCurrencies.includes(code);
-              return (
-                <button
-                  key={code}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => handleQuickAdd(code)}
-                  className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-left text-xs transition ${
-                    already
-                      ? 'border-[#525CEB] bg-[#EEF0FF] text-[#434CD8]'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-[#525CEB]'
-                  }`}
-                >
-                  <div>
-                    <span className="block font-extrabold">{code}</span>
-                    <span className="block truncate text-[10px] text-slate-500">
-                      {info?.symbol}
-                    </span>
-                  </div>
-                  {already ? (
-                    <Check className="h-3.5 w-3.5 text-[#525CEB]" />
-                  ) : (
-                    <Plus className="h-3.5 w-3.5 text-slate-400" />
-                  )}
-                </button>
-              );
-            })}
+        {/* Active Currencies with Remove Option */}
+        <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Active Currencies ({enabledCurrencies.length})
+            </p>
+            {enabledCurrencies.length <= 1 && (
+              <span className="text-[10px] text-slate-400">Keep at least 1 currency</span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {enabledCurrencies.map((code) => (
+              <span
+                key={code}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 shadow-2xs"
+              >
+                <span>{code}</span>
+                {onRemoveCurrency && enabledCurrencies.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleRemove(code)}
+                    title={`Remove ${code}`}
+                    aria-label={`Remove ${code}`}
+                    className="rounded p-0.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            ))}
           </div>
         </div>
 
-        {/* Custom 3-Letter ISO Currency Form */}
+        {/* Region Detection */}
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-emerald-900">
+            <MapPin className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>
+              Detected region: <strong>{detected.code}</strong> ({detected.regionLabel})
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleQuickAdd(detected.code)}
+            className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            Use {detected.code}
+          </button>
+        </div>
+
+        {/* Popular Currencies */}
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          Add or Remove World Currencies
+        </p>
+        <div className="mb-4 grid grid-cols-3 gap-1.5">
+          {POPULAR_CODES.map((code) => {
+            const preset = BUILT_IN_CURRENCIES[code];
+            const active = enabledCurrencies.includes(code);
+            return (
+              <button
+                key={code}
+                type="button"
+                disabled={saving || (active && enabledCurrencies.length <= 1)}
+                onClick={() => (active ? void handleRemove(code) : void handleQuickAdd(code))}
+                className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition ${
+                  active
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-slate-50'
+                }`}
+                title={active ? `Click to remove ${code}` : `Click to add ${code}`}
+              >
+                <div>
+                  <span className="block font-bold">{code}</span>
+                  <span className="block text-[10px] font-normal opacity-75">
+                    {preset?.symbol || code}
+                  </span>
+                </div>
+                {active ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5 opacity-60" />}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Custom Currency Form */}
         <form
           onSubmit={handleCustomSubmit}
-          className="space-y-2.5 rounded-xl border border-indigo-100 bg-[#F7F8FE] p-3.5"
+          className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3"
         >
-          <p className="text-xs font-bold text-slate-800">Add Any Custom Currency</p>
-          <div className="grid grid-cols-12 gap-2">
-            <div className="col-span-5">
-              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
-                3-Letter Code
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+            Add Any Custom Currency (3-Letter ISO)
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                Code (e.g. JPY, CHF)
               </label>
               <input
                 type="text"
                 value={customCode}
                 onChange={(e) => setCustomCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))}
                 maxLength={3}
-                minLength={3}
-                placeholder="e.g. CHF, JPY"
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold uppercase text-slate-900 outline-none focus:border-[#525CEB]"
+                placeholder="CHF"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold uppercase text-slate-900 outline-none focus:border-indigo-600"
                 required
               />
             </div>
-            <div className="col-span-4">
-              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-slate-600">
                 Rate per 1 AED
               </label>
               <input
@@ -178,24 +236,29 @@ export function AddCurrencyModal({
                 min="0.0001"
                 value={customRate}
                 onChange={(e) => setCustomRate(e.target.value)}
-                placeholder="e.g. 0.27"
-                className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-[#525CEB]"
+                placeholder="0.24"
+                className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-indigo-600"
                 required
               />
             </div>
-            <div className="col-span-3 flex items-end">
-              <button
-                type="submit"
-                disabled={saving || customCode.length !== 3}
-                className="w-full rounded-lg bg-[#525CEB] py-2 text-xs font-bold text-white hover:bg-[#434CD8] disabled:opacity-50"
-              >
-                Add
-              </button>
-            </div>
           </div>
-          <p className="text-[10px] text-slate-500">
-            Example: 1 AED ≈ 0.272 USD, 23.0 INR, 0.251 EUR, 41.5 JPY.
-          </p>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Done
+            </button>
+            <button
+              type="submit"
+              disabled={saving || customCode.length !== 3}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Currency
+            </button>
+          </div>
         </form>
       </div>
     </div>
