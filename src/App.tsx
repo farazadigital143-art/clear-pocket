@@ -17,17 +17,18 @@ import {
 } from 'firebase/firestore';
 import {
   Bot,
-  Briefcase,
   CalendarClock,
-  Clock,
   Coins,
   CreditCard,
   Crown,
   Database,
   ExternalLink,
+  Eye,
+  EyeOff,
   LayoutDashboard,
-  LogIn,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Receipt,
   Scale,
@@ -35,9 +36,8 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  Target,
+  Upload,
   UserCheck,
-  UserPlus,
 } from 'lucide-react';
 import {
   auth,
@@ -95,6 +95,7 @@ import { CustomizeModal } from './components/CustomizeModal';
 import { AuthModal, type AuthModalTab } from './components/AuthModal';
 import { LandingAuthPage } from './components/LandingAuthPage';
 import { AddCurrencyModal } from './components/AddCurrencyModal';
+import { ToolsDrawer } from './components/ToolsDrawer';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -136,7 +137,10 @@ export default function App() {
   const [selectedPaymentSource, setSelectedPaymentSource] = useState<PaymentSource | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
+  const [isToolsDrawerOpen, setIsToolsDrawerOpen] = useState(false);
   const [isNoraDrawerOpen, setIsNoraDrawerOpen] = useState(false);
+  const [isRailCollapsed, setIsRailCollapsed] = useState(false);
+  const [privacyMasked, setPrivacyMasked] = useState(false);
   const [isSendingNora, setIsSendingNora] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [toast, setToast] = useState<string>('');
@@ -1843,21 +1847,14 @@ export default function App() {
   }
 
   const firstName = user?.displayName?.split(' ')[0] || 'Welcome';
-  const todayLabel = new Date().toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
 
-  const generalNavItems: { id: NavView; label: string; icon: typeof LayoutDashboard }[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'expenses', label: 'All Expenses', icon: Receipt },
-    { id: 'income', label: 'Income Sources', icon: Briefcase },
-    { id: 'modes', label: 'Banks & Cards', icon: CreditCard },
-    { id: 'bills', label: 'Bills & Subs', icon: CalendarClock },
-    { id: 'payables', label: 'Payables & Recv', icon: Scale },
+  const coreNavItems: { id: NavView; label: string; icon: typeof LayoutDashboard }[] = [
+    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+    { id: 'expenses', label: 'Cashflow', icon: Receipt },
+    { id: 'modes', label: 'Cards & Accounts', icon: CreditCard },
+    { id: 'payables', label: 'Deadlines', icon: Scale },
     { id: 'investments', label: 'Investments', icon: Coins },
-    { id: 'goals', label: 'Goals & CSV', icon: Target },
+    { id: 'bills', label: 'Bills & Subs', icon: CalendarClock },
   ];
 
   function openNoraAssistant() {
@@ -1867,13 +1864,20 @@ export default function App() {
     setIsNoraDrawerOpen(true);
   }
 
+  async function handleSignOut() {
+    await signOutUser();
+    setActiveView('dashboard');
+    setViewRoleMode('user');
+    showToast('Signed out');
+  }
+
   if (!authReady) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F3F4F9] px-4 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#525CEB] to-[#6C63FF] text-white shadow-md">
-          <span className="text-base font-black tracking-tighter">CP</span>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F7F8FA] px-4 text-center">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-950 text-white shadow-sm">
+          <span className="font-display text-sm font-extrabold tracking-tight">CP</span>
         </div>
-        <p className="mt-3 text-sm font-bold text-slate-800">Loading Clear Pocket...</p>
+        <p className="mt-3 text-xs font-semibold text-slate-600">Loading Clear Pocket...</p>
       </div>
     );
   }
@@ -1892,260 +1896,276 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F3F4F9] text-slate-900">
-      {/* ==================== FIXED LEFT SIDEBAR ==================== */}
-      <aside className="hidden w-[236px] shrink-0 flex-col justify-between border-r border-[#E6E8F2] bg-[#F8F9FC] px-4 py-5 lg:flex">
+    <div className="flex min-h-screen bg-[#F7F8FA] text-slate-900">
+      {/* ==================== COLLAPSIBLE LEFT NAVIGATION RAIL (DESKTOP) ==================== */}
+      <aside
+        className={`hidden shrink-0 flex-col justify-between border-r border-slate-200/90 bg-white py-4 transition-all duration-200 lg:flex ${
+          isRailCollapsed ? 'w-[72px] px-2.5' : 'w-[244px] px-3.5'
+        }`}
+      >
         <div>
-          <div className="mb-6 flex items-center gap-2.5 px-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#525CEB] text-white shadow-sm">
-              <span className="text-sm font-black tracking-tighter">CP</span>
+          {/* Brand + Collapse Toggle */}
+          <div
+            className={`mb-5 flex items-center ${
+              isRailCollapsed ? 'flex-col gap-2.5' : 'justify-between px-1.5'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-950 text-white shadow-2xs">
+                <span className="font-display text-xs font-extrabold tracking-tight">CP</span>
+              </div>
+              {!isRailCollapsed && (
+                <span className="font-display text-sm font-extrabold tracking-tight text-slate-950">
+                  Clear Pocket
+                </span>
+              )}
             </div>
-            <span className="text-sm font-black uppercase tracking-wider text-slate-900">
-              Clear Pocket
-            </span>
+            <button
+              type="button"
+              onClick={() => setIsRailCollapsed((v) => !v)}
+              title={isRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={isRailCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            >
+              {isRailCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
+            </button>
           </div>
 
-          <p className="mb-2 px-2 text-[11px] font-semibold text-slate-400">General</p>
-          <nav className="space-y-0.5">
-            {generalNavItems.map((item) => {
+          {/* Core Group */}
+          {!isRailCollapsed && (
+            <p className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Workspace
+            </p>
+          )}
+          <nav className="space-y-0.5" aria-label="Primary navigation">
+            {coreNavItems.map((item) => {
               const Icon = item.icon;
-              const active = activeView === item.id;
+              const active =
+                activeView === item.id ||
+                (item.id === 'expenses' && activeView === 'income');
               return (
                 <button
                   key={item.id}
                   type="button"
+                  title={isRailCollapsed ? item.label : undefined}
                   onClick={() => setActiveView(item.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold transition ${
+                    isRailCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+                  } ${
                     active
-                      ? 'bg-[#EEF0FF] text-[#525CEB]'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-950'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!isRailCollapsed && <span className="truncate">{item.label}</span>}
                 </button>
               );
             })}
           </nav>
 
-          <p className="mb-2 mt-5 px-2 text-[11px] font-semibold text-slate-400">Tools</p>
-          <div className="space-y-0.5">
+          {/* Intelligence & Tools Group */}
+          {!isRailCollapsed && (
+            <p className="mb-1.5 mt-5 px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              AI &amp; Tools
+            </p>
+          )}
+          <div className={`space-y-0.5 ${isRailCollapsed ? 'mt-4 border-t border-slate-100 pt-3' : ''}`}>
             <button
               type="button"
+              title={isRailCollapsed ? 'Nora AI' : undefined}
               onClick={() => {
                 if (!settings.visibleFeatures.noraAssistant) {
                   void handleToggleFeature('noraAssistant');
                 }
                 setActiveView('nora');
               }}
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold transition ${
+                isRailCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'
+              } ${
                 activeView === 'nora'
-                  ? 'bg-[#EEF0FF] text-[#525CEB]'
-                  : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  ? 'bg-indigo-50 text-indigo-700'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-950'
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <Bot className="h-4 w-4 text-[#525CEB]" />
-                Nora AI Assistant
+                <Bot className="h-4 w-4 shrink-0 text-indigo-600" />
+                {!isRailCollapsed && <span>Nora AI</span>}
               </span>
-              <span className="rounded-full bg-[#525CEB] px-1.5 py-0.5 text-[9px] font-bold text-white">
-                AI
-              </span>
+              {!isRailCollapsed && (
+                <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                  AI
+                </span>
+              )}
             </button>
+
             <button
               type="button"
+              title={isRailCollapsed ? 'Import & Simulator' : undefined}
+              onClick={() => setIsToolsDrawerOpen(true)}
+              className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-950 ${
+                isRailCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+              }`}
+            >
+              <Upload className="h-4 w-4 shrink-0" />
+              {!isRailCollapsed && <span>Import &amp; Goals</span>}
+            </button>
+
+            <button
+              type="button"
+              title={isRailCollapsed ? 'Customize Features' : undefined}
+              onClick={() => setIsCustomizeOpen(true)}
+              className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100/80 hover:text-slate-950 ${
+                isRailCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4 shrink-0" />
+              {!isRailCollapsed && <span>Customize</span>}
+            </button>
+
+            <button
+              type="button"
+              title={isRailCollapsed ? 'Free Plan & Account' : undefined}
               onClick={() => setActiveView('subscription')}
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold transition ${
+                isRailCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'
+              } ${
                 activeView === 'subscription'
-                  ? 'bg-[#EEF0FF] text-[#525CEB]'
-                  : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  ? 'bg-indigo-50 text-indigo-700'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-950'
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <Crown className="h-4 w-4 text-emerald-600" />
-                <span>Subscription &amp; Plan</span>
+                <Crown className="h-4 w-4 shrink-0 text-emerald-600" />
+                {!isRailCollapsed && <span>Plan &amp; Account</span>}
               </span>
-              <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
-                Free
-              </span>
+              {!isRailCollapsed && (
+                <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                  Free
+                </span>
+              )}
             </button>
+
             {isAdmin && (
               <button
                 type="button"
+                title={isRailCollapsed ? 'Admin & Roles' : undefined}
                 onClick={() => setActiveView('admin')}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold transition ${
+                  isRailCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'
+                } ${
                   activeView === 'admin'
-                    ? 'bg-[#EEF0FF] text-[#525CEB]'
-                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-950'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
-                  <ShieldCheck className="h-4 w-4 text-[#525CEB]" />
-                  <span>Admin &amp; Roles</span>
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-indigo-600" />
+                  {!isRailCollapsed && <span>Admin &amp; Roles</span>}
                 </span>
-                <span className="rounded-full bg-[#525CEB] px-1.5 py-0.5 text-[9px] font-bold text-white">
-                  Admin
-                </span>
+                {!isRailCollapsed && (
+                  <span className="rounded-md bg-slate-900 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                    Admin
+                  </span>
+                )}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setIsCustomizeOpen(true)}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-white hover:text-slate-900"
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-              <span>Customize Features</span>
-            </button>
-          </div>
-
-          <p className="mb-2 mt-5 px-2 text-[11px] font-semibold text-slate-400">Other</p>
-          <div className="space-y-0.5">
-            <button
-              type="button"
-              disabled={isSeeding}
-              onClick={handleLoadSampleMonth}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:opacity-50"
-            >
-              <Database className="h-4 w-4" />
-              <span>{isSeeding ? 'Loading...' : 'Load AED+INR Sample'}</span>
-            </button>
-            {user ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  await signOutUser();
-                  setActiveView('dashboard');
-                  setViewRoleMode('user');
-                  showToast('Signed out');
-                }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
-              >
-                <LogOut className="h-4 w-4" />
-                <span>Sign Out</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('signin')}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#525CEB] transition hover:bg-[#EEF0FF]"
-                >
-                  <LogIn className="h-4 w-4" />
-                  <span>Sign In</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('signup')}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50"
-                >
-                  <UserPlus className="h-4 w-4" />
-                  <span>Sign Up Free</span>
-                </button>
-              </>
             )}
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openNoraAssistant}
-          className="mt-5 rounded-2xl border border-[#C7CCFB] bg-gradient-to-br from-[#EEF0FF] to-[#F8F9FF] p-3.5 text-left transition hover:border-[#525CEB] hover:shadow-sm"
-        >
-          <div className="flex items-center gap-2 text-xs font-bold text-[#525CEB]">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#525CEB] text-white">
-              <Bot className="h-4 w-4" />
-            </div>
-            <span>Ask Nora AI</span>
-          </div>
-          <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-            Log spends, check bank &amp; card balances, control leaks &amp; plan goals.
-          </p>
-        </button>
+        {/* Bottom Utility Actions */}
+        <div className="space-y-1 border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            disabled={isSeeding}
+            title={isRailCollapsed ? 'Load Sample Data' : undefined}
+            onClick={handleLoadSampleMonth}
+            className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 ${
+              isRailCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+            }`}
+          >
+            <Database className="h-4 w-4 shrink-0" />
+            {!isRailCollapsed && <span>{isSeeding ? 'Loading...' : 'Load Sample Data'}</span>}
+          </button>
+          <button
+            type="button"
+            title={isRailCollapsed ? 'Sign Out' : undefined}
+            onClick={() => void handleSignOut()}
+            className={`flex w-full items-center rounded-xl py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 ${
+              isRailCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
+            }`}
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            {!isRailCollapsed && <span>Sign Out</span>}
+          </button>
+        </div>
       </aside>
 
-      {/* ==================== MAIN CONTENT ==================== */}
-      <div className="flex min-w-0 flex-1 flex-col pb-24 lg:pb-12">
-        <header className="sticky top-0 z-30 border-b border-[#E6E8F2] bg-[#F3F4F9]/95 px-4 py-3.5 backdrop-blur-md sm:px-6">
+      {/* ==================== MAIN WORKSPACE COLUMN ==================== */}
+      <div className="flex min-w-0 flex-1 flex-col pb-24 lg:pb-10">
+        {/* TOP UTILITY BAR */}
+        <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 px-4 py-3 backdrop-blur-md sm:px-6">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
-                  Hi, {currentProfile?.displayName?.split(' ')[0] || firstName}
-                </h1>
-                {isAdmin ? (
-                  <div
-                    className="inline-flex rounded-xl border border-[#D8DDF8] bg-white p-0.5 shadow-2xs"
-                    role="group"
-                    aria-label="Switch between User View and Admin View"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleChangeViewRoleMode('user')}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                        viewRoleMode === 'user'
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <UserCheck className="h-3 w-3" />
-                      User View
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleChangeViewRoleMode('admin')}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                        viewRoleMode === 'admin'
-                          ? 'bg-[#525CEB] text-white'
-                          : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <ShieldCheck className="h-3 w-3" />
-                      Admin View
-                    </button>
-                  </div>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
-                    <UserCheck className="h-3 w-3" />
-                    User Account
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setActiveView('subscription')}
-                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
-                  title="View Subscription & Account Details"
-                >
-                  <Crown className="h-3 w-3" />
-                  Free Plan
-                </button>
+            {/* Left: Greeting + Account Badge (Admin switcher ONLY for verified admin) */}
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-950 text-white lg:hidden">
+                <span className="font-display text-xs font-extrabold">CP</span>
               </div>
-              <p className="text-xs text-slate-500">
-                Know where your money is, where you spend, how to control &amp; reach your goals ({enabledCurrencies.join(' · ')})
-              </p>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display truncate text-base font-extrabold tracking-tight text-slate-950 sm:text-lg">
+                    Hi, {currentProfile?.displayName?.split(' ')[0] || firstName}
+                  </h1>
+                  {isAdmin ? (
+                    <div
+                      className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+                      role="group"
+                      aria-label="Switch between User View and Admin View"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleChangeViewRoleMode('user')}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                          viewRoleMode === 'user'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        User
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleChangeViewRoleMode('admin')}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                          viewRoleMode === 'admin'
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <ShieldCheck className="h-3 w-3" />
+                        Admin
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                      <UserCheck className="h-2.5 w-2.5" />
+                      User Account
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
 
+            {/* Right: Currency Switcher, Search, Privacy Mask, + Quick Add, Avatar & Sign Out */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-500 xl:flex">
-                <Clock className="h-3.5 w-3.5 text-slate-400" />
-                <span>
-                  {todayLabel} | {currencyMode === 'ALL' ? `All (${enabledCurrencies.join('+')})` : currency}
-                </span>
-              </div>
-
-              <div className="relative hidden sm:block">
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search expenses, banks, cards..."
-                  className="w-44 rounded-xl border border-[#E4E7F2] bg-white py-2 pl-3 pr-8 text-xs text-slate-800 shadow-2xs outline-none placeholder:text-slate-400 focus:border-[#525CEB] lg:w-52"
-                />
-                <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              </div>
-
-              {/* Dynamic Multi-Currency Switcher + Add Currency */}
+              {/* Currency Switcher */}
               <div
-                className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-[#E4E7F2] bg-white p-0.5 shadow-2xs"
+                className="no-scrollbar inline-flex max-w-[220px] items-center gap-0.5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-0.5 sm:max-w-none"
                 role="group"
                 aria-label="Currency selector"
               >
@@ -2154,10 +2174,10 @@ export default function App() {
                     key={code}
                     type="button"
                     onClick={() => handleCurrencyModeSwitch(code)}
-                    className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                       currencyMode === code
-                        ? 'bg-[#525CEB] text-white'
-                        : 'text-slate-500 hover:text-slate-800'
+                        ? 'bg-white text-slate-950 shadow-2xs ring-1 ring-slate-200/80'
+                        : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     {code === 'INR' ? 'INR ₹' : code}
@@ -2166,10 +2186,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleCurrencyModeSwitch('ALL')}
-                  className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                  className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                     currencyMode === 'ALL'
-                      ? 'bg-[#525CEB] text-white'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-white text-slate-950 shadow-2xs ring-1 ring-slate-200/80'
+                      : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
                   All
@@ -2179,125 +2199,89 @@ export default function App() {
                   onClick={() => setIsCurrencyModalOpen(true)}
                   title="Add Currency or Use Region Default"
                   aria-label="Add Currency"
-                  className="inline-flex shrink-0 items-center justify-center rounded-lg px-2 py-1.5 text-xs font-bold text-[#525CEB] transition hover:bg-[#EEF0FF]"
+                  className="inline-flex shrink-0 items-center justify-center rounded-lg px-1.5 py-1 text-indigo-600 transition hover:bg-indigo-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
 
+              {/* Search */}
+              <div className="relative hidden md:block">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search ledger..."
+                  className="w-40 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-3 pr-8 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white lg:w-48"
+                />
+                <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              </div>
+
+              {/* Privacy Mask Toggle */}
               <button
                 type="button"
-                onClick={() => setIsCustomizeOpen(true)}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#E4E7F2] bg-white p-2 text-xs font-semibold text-slate-600 hover:border-[#525CEB] hover:text-[#525CEB] lg:hidden"
-                aria-label="Customize Features"
+                onClick={() => setPrivacyMasked((m) => !m)}
+                aria-pressed={privacyMasked}
+                title={privacyMasked ? 'Show financial amounts' : 'Mask financial amounts'}
+                aria-label={privacyMasked ? 'Show financial amounts' : 'Mask financial amounts'}
+                className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+                  privacyMasked
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900'
+                }`}
               >
-                <SlidersHorizontal className="h-4 w-4" />
+                {privacyMasked ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
               </button>
 
+              {/* + Quick Add Primary CTA */}
               <button
                 type="button"
-                onClick={openNoraAssistant}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#525CEB] to-[#6C63FF] px-3 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95"
+                id="header-quick-add-btn"
+                onClick={() => setIsAddModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-indigo-700"
               >
-                <Bot className="h-4 w-4" />
-                <span>Nora AI</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Quick Add</span>
               </button>
 
-              {authReady && user ? (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('subscription')}
-                    title={`Signed in as ${currentProfile?.displayName || user.displayName || user.email} · Click for Account & Subscription`}
-                    className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-[#D8DDF8] bg-[#EEF0FF] text-xs font-extrabold text-[#525CEB]"
-                  >
-                    {user.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt={user.displayName || 'Account avatar'}
-                        className="h-full w-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      (currentProfile?.displayName || user.displayName || user.email || 'U')
-                        .charAt(0)
-                        .toUpperCase()
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await signOutUser();
-                      setActiveView('dashboard');
-                      setViewRoleMode('user');
-                      showToast('Signed out');
-                    }}
-                    title="Sign Out"
-                    aria-label="Sign Out"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs font-bold text-rose-600 shadow-2xs transition hover:bg-rose-50 hover:text-rose-700"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    <span>Sign Out</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal('signin')}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#D8DDF8] bg-white px-3 py-2 text-xs font-semibold text-[#525CEB] shadow-2xs hover:bg-[#EEF0FF]"
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span>Sign In</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal('signup')}
-                    className="hidden items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 sm:inline-flex"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    <span>Sign Up Free</span>
-                  </button>
-                </div>
-              )}
+              {/* User Avatar */}
+              <button
+                type="button"
+                onClick={() => setActiveView('subscription')}
+                title={`Signed in as ${currentProfile?.displayName || user.displayName || user.email} · Account & Plan`}
+                className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-100 text-xs font-bold text-slate-700"
+              >
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Account avatar'}
+                    className="h-full w-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  (currentProfile?.displayName || user.displayName || user.email || 'U')
+                    .charAt(0)
+                    .toUpperCase()
+                )}
+              </button>
+
+              {/* Always-Visible Sign Out Button */}
+              <button
+                type="button"
+                id="header-signout-btn"
+                onClick={() => void handleSignOut()}
+                title="Sign Out"
+                aria-label="Sign Out"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             </div>
           </div>
         </header>
 
-        {authReady && !user && (
-          <div className="border-b border-indigo-100 bg-[#EEF0FF]/70 px-4 py-2 sm:px-6">
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs text-indigo-950">
-              <span>
-                Exploring <span className="font-bold">AED + INR</span> preview mode. All features are{' '}
-                <span className="font-bold text-emerald-700">100% Free</span> — sign in or create an account to save your personal ledger.
-              </span>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('signin')}
-                  className="font-bold text-[#525CEB] underline underline-offset-2"
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('signup')}
-                  className="font-bold text-emerald-700 underline underline-offset-2"
-                >
-                  Sign Up Free
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('forgot')}
-                  className="font-semibold text-slate-600 underline underline-offset-2"
-                >
-                  Forgot Password?
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
+        {/* Auth Notice if any */}
         {authNotice && (
           <div className="mx-auto mt-3 w-full max-w-7xl px-4 sm:px-6">
             <div
@@ -2320,38 +2304,42 @@ export default function App() {
           </div>
         )}
 
+        {/* First-Time Empty Workspace Quick-Start Banner */}
         {user && activeTransactions.length === 0 && activeIncomes.length === 0 && (
           <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-white px-4 py-3.5 shadow-2xs">
+            <div className="cp-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
               <div>
-                <p className="text-sm font-bold text-slate-900">Your personal workspace is ready</p>
+                <p className="font-display text-sm font-bold text-slate-900">
+                  Your private workspace is ready
+                </p>
                 <p className="text-xs text-slate-500">
-                  Load sample AED &amp; INR banks, cards, bills, payables, Gold &amp; Hotel investments in one click.
+                  Load sample AED &amp; INR banks, credit cards, payables, Gold &amp; property data in one click — or log your first expense.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={isSeeding}
                   onClick={handleLoadSampleMonth}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#525CEB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#434CD8]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
                   <Database className="h-3.5 w-3.5" />
-                  {isSeeding ? 'Loading...' : 'Load AED+INR Sample'}
+                  {isSeeding ? 'Loading...' : 'Load Sample Month'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Add Expense
+                  Quick Add Expense
                 </button>
               </div>
             </div>
           </div>
         )}
 
+        {/* MAIN VIEWPORT */}
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 sm:px-6">
           {activeView === 'nora' ? (
             <AssistantPanel
@@ -2368,7 +2356,9 @@ export default function App() {
               activeView={activeView}
               showAllCurrencies={showAllCurrencies}
               enabledCurrencies={enabledCurrencies}
+              privacyMasked={privacyMasked}
               onOpenAddCurrency={() => setIsCurrencyModalOpen(true)}
+              onOpenToolsDrawer={() => setIsToolsDrawerOpen(true)}
               searchQuery={searchQuery}
               settings={effectiveSettings}
               summary={summary}
@@ -2392,10 +2382,7 @@ export default function App() {
               onChangeViewRoleMode={handleChangeViewRoleMode}
               allUsers={allUsers}
               onOpenAuth={openAuthModal}
-              onSignOut={async () => {
-                await signOutUser();
-                showToast('Signed out');
-              }}
+              onSignOut={handleSignOut}
               onUpdateProfileDetails={handleUpdateProfileDetails}
               onSendPasswordReset={resetPasswordByEmail}
               onToggleUserStatus={handleToggleUserStatus}
@@ -2439,30 +2426,26 @@ export default function App() {
         </main>
       </div>
 
-      {/* ==================== ALWAYS-VISIBLE FLOATING NORA AI ICON (#1) ==================== */}
+      {/* ==================== FLOATING NORA AI LAUNCHER ==================== */}
       {!isNoraDrawerOpen && activeView !== 'nora' && (
         <button
           type="button"
           onClick={openNoraAssistant}
           aria-label="Open Nora AI Assistant"
-          className="group fixed bottom-20 right-4 z-40 flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#525CEB] to-[#6C63FF] py-2.5 pl-3 pr-4 text-white shadow-[0_10px_28px_rgba(82,92,235,0.42)] ring-2 ring-white transition hover:scale-105 hover:shadow-[0_12px_32px_rgba(82,92,235,0.55)] lg:bottom-16 lg:right-6"
+          className="fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-indigo-600 py-2.5 pl-3 pr-4 text-white shadow-lg ring-2 ring-white transition hover:bg-indigo-700 lg:bottom-16 lg:right-6"
         >
-          <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/20">
-            <Bot className="h-5 w-5 text-white" />
-            <Sparkles className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 text-amber-300" />
-            <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#525CEB]" />
+          <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-white/15">
+            <Bot className="h-4 w-4" />
+            <Sparkles className="absolute -right-0.5 -top-0.5 h-3 w-3 text-amber-300" />
           </span>
-          <span className="text-left leading-tight">
-            <span className="block text-xs font-extrabold">Nora AI</span>
-            <span className="block text-[10px] text-indigo-100">Ask Assistant</span>
-          </span>
+          <span className="text-xs font-bold">Nora AI</span>
         </button>
       )}
 
       {/* Nora Slide-Over Drawer */}
       {isNoraDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-950/35 backdrop-blur-xs"
           onClick={() => setIsNoraDrawerOpen(false)}
         >
           <div className="h-full w-full max-w-md p-3 sm:p-4" onClick={(e) => e.stopPropagation()}>
@@ -2479,10 +2462,10 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile Sticky Bottom Nav */}
+      {/* Mobile Sticky Action Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E6E8F2] bg-white/95 px-2 py-1.5 backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 py-1.5 backdrop-blur-md lg:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
           <button
@@ -2490,38 +2473,38 @@ export default function App() {
             onClick={() => setActiveView('dashboard')}
             className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl text-[10px] font-semibold ${
               activeView === 'dashboard' || activeView === 'expenses' || activeView === 'income'
-                ? 'bg-[#EEF0FF] text-[#525CEB]'
+                ? 'bg-indigo-50 text-indigo-700'
                 : 'text-slate-500'
             }`}
           >
             <LayoutDashboard className="mb-0.5 h-4 w-4" />
-            Home
+            Overview
           </button>
           <button
             type="button"
             onClick={() => setActiveView('modes')}
             className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl text-[10px] font-semibold ${
-              activeView === 'modes' || activeView === 'bills' ? 'bg-[#EEF0FF] text-[#525CEB]' : 'text-slate-500'
+              activeView === 'modes' || activeView === 'bills' || activeView === 'investments'
+                ? 'bg-indigo-50 text-indigo-700'
+                : 'text-slate-500'
             }`}
           >
             <CreditCard className="mb-0.5 h-4 w-4" />
-            Banks
+            Accounts
           </button>
           <button
             type="button"
-            onClick={() => setActiveView('nora')}
-            className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl text-[10px] font-semibold ${
-              activeView === 'nora' ? 'bg-[#525CEB] text-white' : 'bg-[#EEF0FF] text-[#525CEB]'
-            }`}
+            onClick={() => setIsAddModalOpen(true)}
+            className="flex min-h-[44px] flex-col items-center justify-center rounded-xl bg-indigo-600 text-[10px] font-bold text-white shadow-2xs"
           >
-            <Bot className="mb-0.5 h-4 w-4" />
-            Nora AI
+            <Plus className="mb-0.5 h-4 w-4" />
+            Add
           </button>
           <button
             type="button"
             onClick={() => setActiveView('payables')}
             className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl text-[10px] font-semibold ${
-              activeView === 'payables' || activeView === 'goals' ? 'bg-[#EEF0FF] text-[#525CEB]' : 'text-slate-500'
+              activeView === 'payables' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500'
             }`}
           >
             <Scale className="mb-0.5 h-4 w-4" />
@@ -2529,22 +2512,19 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveView('subscription')}
+            onClick={() => setActiveView('nora')}
             className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl text-[10px] font-semibold ${
-              activeView === 'subscription' || activeView === 'admin'
-                ? 'bg-[#EEF0FF] text-[#525CEB]'
-                : 'text-slate-500'
+              activeView === 'nora' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500'
             }`}
           >
-            <Crown className="mb-0.5 h-4 w-4" />
-            Plan
+            <Bot className="mb-0.5 h-4 w-4" />
+            Nora AI
           </button>
         </div>
       </nav>
 
-      {/* Modals */}
+      {/* Modals & Drawers */}
       <AuthModal
-        key={`${authModalTab}-${authModalOpen ? 'open' : 'closed'}`}
         isOpen={authModalOpen}
         initialTab={authModalTab}
         defaultCurrency={currency}
@@ -2560,6 +2540,19 @@ export default function App() {
         enabledCurrencies={enabledCurrencies}
         onClose={() => setIsCurrencyModalOpen(false)}
         onAddCurrency={handleAddCurrency}
+      />
+
+      <ToolsDrawer
+        isOpen={isToolsDrawerOpen}
+        settings={effectiveSettings}
+        trackers={activeTrackers}
+        privacyMasked={privacyMasked}
+        onClose={() => setIsToolsDrawerOpen(false)}
+        onUpdateSavingsTarget={handleUpdateSavingsTarget}
+        onAskNoraSavingsPlan={handleAskNoraSavingsPlan}
+        onImportCsvText={handleImportCsvText}
+        onDeleteTracker={handleDeleteTracker}
+        onOpenCustomize={() => setIsCustomizeOpen(true)}
       />
 
       <ExpenseModal
@@ -2588,7 +2581,7 @@ export default function App() {
       />
 
       {toast && (
-        <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-lg lg:bottom-6">
+        <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white shadow-lg lg:bottom-6">
           {toast}
         </div>
       )}
