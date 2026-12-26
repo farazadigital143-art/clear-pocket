@@ -1,0 +1,1185 @@
+export type Currency = 'AED' | 'INR';
+export type CurrencyViewMode = 'AED' | 'INR' | 'ALL';
+
+export const DEFAULT_EXPENSE_CATEGORIES: string[] = [
+  'Housing',
+  'Groceries',
+  'Dining',
+  'Transport',
+  'Subscriptions',
+  'Other',
+];
+
+export type PaymentSource = 'Bank' | 'Cash' | 'Credit Card' | 'Savings' | 'Loan';
+
+export const PAYMENT_SOURCES: PaymentSource[] = [
+  'Bank',
+  'Cash',
+  'Credit Card',
+  'Savings',
+  'Loan',
+];
+
+export const DEFAULT_INCOME_CATEGORIES: string[] = [
+  'Salary',
+  'Investment',
+  'Rental',
+  'Hotel / Business',
+  'Freelance',
+  'Other',
+];
+
+export const DEFAULT_ASSET_CATEGORIES: string[] = [
+  'Gold',
+  'Silver',
+  'Land',
+  'Hotel / Property',
+  'Stocks',
+  'Fixed Deposit',
+  'Other',
+];
+
+export const GOLD_KARATS: string[] = ['24K', '22K', '21K', '18K', '999 Silver'];
+
+export const BILL_TYPES: string[] = [
+  'Subscription',
+  'Telephone',
+  'Loan EMI',
+  'Utility',
+  'Internet',
+  'Insurance',
+  'Other',
+];
+
+export type BillFrequency = 'Monthly' | 'Quarterly' | 'Yearly' | 'Weekly';
+export const BILL_FREQUENCIES: BillFrequency[] = ['Monthly', 'Quarterly', 'Yearly', 'Weekly'];
+
+export type FeatureKey =
+  | 'incomeSources'
+  | 'budgetHealth'
+  | 'spendSources'
+  | 'assets'
+  | 'bills'
+  | 'payables'
+  | 'savingsSimulator'
+  | 'csvImport'
+  | 'noraAssistant';
+
+export type VisibleFeaturesMap = Record<FeatureKey, boolean>;
+
+export const DEFAULT_VISIBLE_FEATURES: VisibleFeaturesMap = {
+  incomeSources: true,
+  budgetHealth: true,
+  spendSources: true,
+  assets: true,
+  bills: true,
+  payables: true,
+  savingsSimulator: true,
+  csvImport: true,
+  noraAssistant: true,
+};
+
+export const FEATURE_CATALOG: {
+  key: FeatureKey;
+  label: string;
+  description: string;
+}[] = [
+  {
+    key: 'noraAssistant',
+    label: 'Nora AI Assistant',
+    description: 'Always-visible AI assistant for logging spends & analyzing finances',
+  },
+  {
+    key: 'incomeSources',
+    label: 'Multiple Income Sources',
+    description: 'Editable salary, rental, investments & custom income categories',
+  },
+  {
+    key: 'spendSources',
+    label: 'Payment Modes & Credit Cards',
+    description: 'Bank, Cash, Savings, Loans & per-card balances with due dates',
+  },
+  {
+    key: 'bills',
+    label: 'Bills & Subscriptions',
+    description: 'Periodical telephone, loans, Netflix, internet & recurring bills',
+  },
+  {
+    key: 'payables',
+    label: 'Accounts Payable & Receivable',
+    description: 'Track money you owe and money owed to you',
+  },
+  {
+    key: 'assets',
+    label: 'Asset Investments (Gold, Land, Hotels)',
+    description: 'Gold grams/karats top-ups, land buy price & hotel profit share',
+  },
+  {
+    key: 'budgetHealth',
+    label: 'Charts & Category Analytics',
+    description: 'Monthly expense bars and top category donut breakdown',
+  },
+  {
+    key: 'savingsSimulator',
+    label: 'Savings Goal Simulator',
+    description: 'Interactive monthly savings target slider',
+  },
+  {
+    key: 'csvImport',
+    label: 'Quick CSV Import',
+    description: 'Bulk import expense spreadsheets',
+  },
+];
+
+export type TransactionSource = 'manual' | 'nora' | 'csv' | 'sample' | 'bill';
+
+export interface TransactionRecord {
+  id: string;
+  ownerId: string;
+  merchant: string; // Optional: may be empty string
+  amount: number;
+  currency: Currency;
+  category: string;
+  paymentSource: PaymentSource;
+  paymentAccountId?: string;
+  paymentAccountName?: string;
+  date: string;
+  note: string;
+  source: TransactionSource;
+  createdAtMs?: number;
+}
+
+export interface IncomeSourceRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  incomeType: string;
+  amount: number;
+  currency: Currency;
+  createdAtMs?: number;
+}
+
+export interface AssetHoldingRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  assetType: string;
+  quantity: string;
+  weightGrams?: number;
+  karat?: string;
+  value: number;
+  purchasePrice?: number;
+  purchaseDate?: string;
+  monthlyRevenue?: number;
+  monthlyExpense?: number;
+  shareRatio?: number;
+  currency: Currency;
+  note: string;
+  createdAtMs?: number;
+}
+
+export const ADMIN_EMAIL = 'farazadigital143@gmail.com';
+
+export type UserRole = 'admin' | 'user';
+export type BankAccountType = 'Current' | 'Savings' | 'Salary' | 'Business';
+export const BANK_ACCOUNT_TYPES: BankAccountType[] = [
+  'Salary',
+  'Current',
+  'Savings',
+  'Business',
+];
+
+export interface UserProfileRecord {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  role: UserRole;
+  status: 'active' | 'suspended';
+  createdAtMs?: number;
+  lastLoginAtMs?: number;
+}
+
+export interface CreditCardRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  creditLimit: number;
+  openingBalance: number;
+  dueDay: number;
+  currency: Currency;
+  createdAtMs?: number;
+}
+
+export interface BankAccountRecord {
+  id: string;
+  ownerId: string;
+  bankName: string;
+  accountType: BankAccountType;
+  openingBalance: number;
+  currency: Currency;
+  createdAtMs?: number;
+}
+
+export interface BankSummary {
+  bank: BankAccountRecord;
+  monthlySpend: number;
+  currentBalance: number;
+}
+
+export interface RecurringBillRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  billType: string;
+  amount: number;
+  currency: Currency;
+  frequency: BillFrequency;
+  nextDueDate: string;
+  paymentSource: PaymentSource;
+  active: boolean;
+  createdAtMs?: number;
+}
+
+export interface DebtLedgerRecord {
+  id: string;
+  ownerId: string;
+  kind: 'receivable' | 'payable';
+  personName: string;
+  amount: number;
+  currency: Currency;
+  dueDate: string;
+  status: 'open' | 'settled';
+  note: string;
+  createdAtMs?: number;
+}
+
+export interface CustomTrackerRecord {
+  id: string;
+  ownerId: string;
+  title: string;
+  currentAmount: number;
+  targetAmount: number;
+  currency: Currency;
+  createdAtMs?: number;
+}
+
+export type BudgetMap = Record<string, number>;
+
+export interface UserSettings {
+  currency: Currency;
+  monthlyIncome: number;
+  savingsTarget: number;
+  fxAedToInr: number;
+  budgets: BudgetMap;
+  visibleFeatures: VisibleFeaturesMap;
+  customExpenseCategories: string[];
+  customIncomeCategories: string[];
+  customAssetCategories: string[];
+}
+
+export interface AssistantMessageRecord {
+  id: string;
+  ownerId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  currency: Currency;
+  actionTransactionId?: string;
+  actionSummary?: string;
+  createdAtMs?: number;
+}
+
+export interface CategoryHealth {
+  category: string;
+  spent: number;
+  limit: number;
+  remaining: number;
+  percentUsed: number;
+  status: 'healthy' | 'warning' | 'over';
+}
+
+export interface PaymentSourceBreakdown {
+  source: PaymentSource;
+  spent: number;
+  count: number;
+  percentOfSpend: number;
+}
+
+export interface CardSummary {
+  card: CreditCardRecord;
+  monthlySpend: number;
+  totalUsed: number;
+  availableCredit: number;
+  utilizationPct: number;
+}
+
+export interface MultiCurrencyTotals {
+  aedIncome: number;
+  inrIncome: number;
+  aedSpent: number;
+  inrSpent: number;
+  aedAssets: number;
+  inrAssets: number;
+  aedAssetMonthlyProfit: number;
+  inrAssetMonthlyProfit: number;
+  combinedIncomeInAed: number;
+  combinedIncomeInInr: number;
+  combinedAssetsInAed: number;
+  combinedAssetsInInr: number;
+}
+
+export interface LedgerSummary {
+  currency: Currency;
+  monthlyIncome: number;
+  assetProfitShareIncome: number;
+  totalSpent: number;
+  safeToSpend: number;
+  savingsTarget: number;
+  projectedSurplus: number;
+  savingsGap: number;
+  totalAssetsValue: number;
+  goldAndSilverValue: number;
+  totalGoldGrams: number;
+  totalReceivablesOpen: number;
+  totalPayablesOpen: number;
+  totalMonthlyBills: number;
+  categories: CategoryHealth[];
+  topDiscretionary: CategoryHealth[];
+  paymentSources: PaymentSourceBreakdown[];
+  cardSummaries: CardSummary[];
+  bankSummaries: BankSummary[];
+  multiCurrency: MultiCurrencyTotals;
+}
+
+export const CURRENCY_META: Record<
+  Currency,
+  {
+    code: Currency;
+    label: string;
+    symbol: string;
+    sliderMin: number;
+    sliderMax: number;
+    sliderStep: number;
+  }
+> = {
+  AED: {
+    code: 'AED',
+    label: 'AED · UAE Dirham',
+    symbol: 'AED',
+    sliderMin: 500,
+    sliderMax: 15000,
+    sliderStep: 250,
+  },
+  INR: {
+    code: 'INR',
+    label: 'INR · Indian Rupee',
+    symbol: '₹',
+    sliderMin: 5000,
+    sliderMax: 150000,
+    sliderStep: 2500,
+  },
+};
+
+export const DEFAULT_SETTINGS_BY_CURRENCY: Record<Currency, UserSettings> = {
+  AED: {
+    currency: 'AED',
+    monthlyIncome: 18500,
+    savingsTarget: 4500,
+    fxAedToInr: 23.0,
+    budgets: {
+      Housing: 6500,
+      Groceries: 1800,
+      Dining: 1400,
+      Transport: 900,
+      Subscriptions: 550,
+      Other: 850,
+    },
+    visibleFeatures: { ...DEFAULT_VISIBLE_FEATURES },
+    customExpenseCategories: [],
+    customIncomeCategories: [],
+    customAssetCategories: [],
+  },
+  INR: {
+    currency: 'INR',
+    monthlyIncome: 150000,
+    savingsTarget: 35000,
+    fxAedToInr: 23.0,
+    budgets: {
+      Housing: 35000,
+      Groceries: 15000,
+      Dining: 12000,
+      Transport: 8000,
+      Subscriptions: 4500,
+      Other: 10500,
+    },
+    visibleFeatures: { ...DEFAULT_VISIBLE_FEATURES },
+    customExpenseCategories: [],
+    customIncomeCategories: [],
+    customAssetCategories: [],
+  },
+};
+
+export function formatCurrency(amount: number, currency: Currency): string {
+  const num = Number.isFinite(amount) ? amount : 0;
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  if (currency === 'INR') {
+    const formatted = abs.toLocaleString('en-IN', {
+      minimumFractionDigits: abs % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    });
+    return `${sign}₹${formatted}`;
+  }
+  const formatted = abs.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${sign}AED ${formatted}`;
+}
+
+export function getTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function daysOffsetIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function computeAssetMonthlyProfitShare(asset: AssetHoldingRecord): {
+  netProfit: number;
+  userShareProfit: number;
+} {
+  const rev = Number(asset.monthlyRevenue || 0);
+  const exp = Number(asset.monthlyExpense || 0);
+  const ratio = Number(asset.shareRatio ?? 100);
+  const netProfit = Math.round((rev - exp) * 100) / 100;
+  const userShareProfit = Math.round(netProfit * (ratio / 100) * 100) / 100;
+  return { netProfit, userShareProfit };
+}
+
+export function getSampleCards(ownerId = 'preview'): CreditCardRecord[] {
+  return [
+    {
+      id: 'sample-card-aed-1',
+      ownerId,
+      name: 'Emirates NBD Titanium',
+      creditLimit: 25000,
+      openingBalance: 1200,
+      dueDay: 15,
+      currency: 'AED',
+      createdAtMs: Date.now() - 300000,
+    },
+    {
+      id: 'sample-card-aed-2',
+      ownerId,
+      name: 'FAB Cashback Visa',
+      creditLimit: 15000,
+      openingBalance: 450,
+      dueDay: 24,
+      currency: 'AED',
+      createdAtMs: Date.now() - 200000,
+    },
+    {
+      id: 'sample-card-inr-1',
+      ownerId,
+      name: 'HDFC Regalia Gold',
+      creditLimit: 300000,
+      openingBalance: 14500,
+      dueDay: 18,
+      currency: 'INR',
+      createdAtMs: Date.now() - 300000,
+    },
+    {
+      id: 'sample-card-inr-2',
+      ownerId,
+      name: 'ICICI Amazon Pay',
+      creditLimit: 150000,
+      openingBalance: 4200,
+      dueDay: 25,
+      currency: 'INR',
+      createdAtMs: Date.now() - 200000,
+    },
+  ];
+}
+
+export function getSampleBills(ownerId = 'preview'): RecurringBillRecord[] {
+  return [
+    {
+      id: 'sample-bill-aed-1',
+      ownerId,
+      name: 'du Home Fiber & Mobile',
+      billType: 'Telephone',
+      amount: 420,
+      currency: 'AED',
+      frequency: 'Monthly',
+      nextDueDate: daysOffsetIso(5),
+      paymentSource: 'Credit Card',
+      active: true,
+    },
+    {
+      id: 'sample-bill-aed-2',
+      ownerId,
+      name: 'Auto Loan EMI',
+      billType: 'Loan EMI',
+      amount: 1450,
+      currency: 'AED',
+      frequency: 'Monthly',
+      nextDueDate: daysOffsetIso(9),
+      paymentSource: 'Bank',
+      active: true,
+    },
+    {
+      id: 'sample-bill-aed-3',
+      ownerId,
+      name: 'Netflix + Spotify',
+      billType: 'Subscription',
+      amount: 85,
+      currency: 'AED',
+      frequency: 'Monthly',
+      nextDueDate: daysOffsetIso(12),
+      paymentSource: 'Credit Card',
+      active: true,
+    },
+    {
+      id: 'sample-bill-inr-1',
+      ownerId,
+      name: 'JioFiber & Postpaid',
+      billType: 'Telephone',
+      amount: 1499,
+      currency: 'INR',
+      frequency: 'Monthly',
+      nextDueDate: daysOffsetIso(4),
+      paymentSource: 'Bank',
+      active: true,
+    },
+    {
+      id: 'sample-bill-inr-2',
+      ownerId,
+      name: 'Car Loan EMI',
+      billType: 'Loan EMI',
+      amount: 16500,
+      currency: 'INR',
+      frequency: 'Monthly',
+      nextDueDate: daysOffsetIso(8),
+      paymentSource: 'Bank',
+      active: true,
+    },
+    {
+      id: 'sample-bill-inr-3',
+      ownerId,
+      name: 'Netflix + YouTube Premium',
+      billType: 'Subscription',
+      amount: 948,
+      currency: 'INR',
+      frequency: 'Monthly',
+      nextDueDate: daysOffsetIso(14),
+      paymentSource: 'Credit Card',
+      active: true,
+    },
+  ];
+}
+
+export function getSampleDebts(ownerId = 'preview'): DebtLedgerRecord[] {
+  return [
+    {
+      id: 'sample-debt-aed-1',
+      ownerId,
+      kind: 'receivable',
+      personName: 'Tariq (Shared Trip)',
+      amount: 1250,
+      currency: 'AED',
+      dueDate: daysOffsetIso(10),
+      status: 'open',
+      note: 'Hotel split from Oman trip',
+    },
+    {
+      id: 'sample-debt-aed-2',
+      ownerId,
+      kind: 'payable',
+      personName: 'Building Maintenance Deposit',
+      amount: 800,
+      currency: 'AED',
+      dueDate: daysOffsetIso(6),
+      status: 'open',
+      note: 'Annual AC servicing balance',
+    },
+    {
+      id: 'sample-debt-inr-1',
+      ownerId,
+      kind: 'receivable',
+      personName: 'Rohan (Consulting Split)',
+      amount: 22000,
+      currency: 'INR',
+      dueDate: daysOffsetIso(7),
+      status: 'open',
+      note: 'Shared project invoice balance',
+    },
+    {
+      id: 'sample-debt-inr-2',
+      ownerId,
+      kind: 'payable',
+      personName: 'Interior Contractor',
+      amount: 15000,
+      currency: 'INR',
+      dueDate: daysOffsetIso(12),
+      status: 'open',
+      note: 'Final paint touch-up balance',
+    },
+  ];
+}
+
+export function getSampleIncomes(ownerId = 'preview'): IncomeSourceRecord[] {
+  return [
+    {
+      id: 'sample-inc-aed-1',
+      ownerId,
+      name: 'Primary Salary (UAE)',
+      incomeType: 'Salary',
+      amount: 15000,
+      currency: 'AED',
+      createdAtMs: Date.now() - 300000,
+    },
+    {
+      id: 'sample-inc-aed-2',
+      ownerId,
+      name: 'Marina Studio Rental',
+      incomeType: 'Rental',
+      amount: 2500,
+      currency: 'AED',
+      createdAtMs: Date.now() - 200000,
+    },
+    {
+      id: 'sample-inc-aed-3',
+      ownerId,
+      name: 'ETF Dividends',
+      incomeType: 'Investment',
+      amount: 1000,
+      currency: 'AED',
+      createdAtMs: Date.now() - 100000,
+    },
+    {
+      id: 'sample-inc-inr-1',
+      ownerId,
+      name: 'India Consulting Retainer',
+      incomeType: 'Freelance',
+      amount: 65000,
+      currency: 'INR',
+      createdAtMs: Date.now() - 300000,
+    },
+    {
+      id: 'sample-inc-inr-2',
+      ownerId,
+      name: '2BHK Rental (Kochi)',
+      incomeType: 'Rental',
+      amount: 24000,
+      currency: 'INR',
+      createdAtMs: Date.now() - 200000,
+    },
+  ];
+}
+
+export function getSampleAssets(ownerId = 'preview'): AssetHoldingRecord[] {
+  return [
+    {
+      id: 'sample-asset-aed-1',
+      ownerId,
+      name: '24K Gold Bullion',
+      assetType: 'Gold',
+      quantity: '25g · 24K',
+      weightGrams: 25,
+      karat: '24K',
+      value: 8750,
+      purchasePrice: 7400,
+      purchaseDate: '2025-04-12',
+      currency: 'AED',
+      note: 'Dubai Gold Souk 24K bars',
+      createdAtMs: Date.now() - 300000,
+    },
+    {
+      id: 'sample-asset-aed-2',
+      ownerId,
+      name: 'Fine Silver Coins',
+      assetType: 'Silver',
+      quantity: '300g · 999 Silver',
+      weightGrams: 300,
+      karat: '999 Silver',
+      value: 1180,
+      purchasePrice: 980,
+      purchaseDate: '2025-08-20',
+      currency: 'AED',
+      note: '999 silver bullion coins',
+      createdAtMs: Date.now() - 200000,
+    },
+    {
+      id: 'sample-asset-inr-1',
+      ownerId,
+      name: 'Boutique Highway Hotel (40% Share)',
+      assetType: 'Hotel / Property',
+      quantity: '40% Equity',
+      value: 4500000,
+      purchasePrice: 3600000,
+      purchaseDate: '2023-06-15',
+      monthlyRevenue: 420000,
+      monthlyExpense: 245000,
+      shareRatio: 40,
+      currency: 'INR',
+      note: 'Land bought 2023 + hotel operations',
+      createdAtMs: Date.now() - 250000,
+    },
+    {
+      id: 'sample-asset-inr-2',
+      ownerId,
+      name: '22K Gold Sovereign Coins',
+      assetType: 'Gold',
+      quantity: '32g · 22K',
+      weightGrams: 32,
+      karat: '22K',
+      value: 238000,
+      purchasePrice: 195000,
+      purchaseDate: '2024-11-01',
+      currency: 'INR',
+      note: 'Family gold reserve',
+      createdAtMs: Date.now() - 150000,
+    },
+  ];
+}
+
+export function getSampleTransactions(ownerId = 'preview'): TransactionRecord[] {
+  return [
+    {
+      id: 'sample-aed-1',
+      ownerId,
+      merchant: 'Marina Studio Rent',
+      amount: 6500,
+      currency: 'AED',
+      category: 'Housing',
+      paymentSource: 'Bank',
+      date: daysOffsetIso(-14),
+      note: 'Monthly rent transfer',
+      source: 'sample',
+      createdAtMs: Date.now() - 180000,
+    },
+    {
+      id: 'sample-aed-2',
+      ownerId,
+      merchant: 'Carrefour Market',
+      amount: 645.5,
+      currency: 'AED',
+      category: 'Groceries',
+      paymentSource: 'Credit Card',
+      paymentAccountId: 'sample-card-aed-1',
+      paymentAccountName: 'Emirates NBD Titanium',
+      date: daysOffsetIso(-10),
+      note: 'Weekly groceries',
+      source: 'sample',
+      createdAtMs: Date.now() - 130000,
+    },
+    {
+      id: 'sample-aed-3',
+      ownerId,
+      merchant: 'Jones the Grocer',
+      amount: 215,
+      currency: 'AED',
+      category: 'Dining',
+      paymentSource: 'Credit Card',
+      paymentAccountId: 'sample-card-aed-2',
+      paymentAccountName: 'FAB Cashback Visa',
+      date: daysOffsetIso(-5),
+      note: 'Client lunch',
+      source: 'sample',
+      createdAtMs: Date.now() - 90000,
+    },
+    {
+      id: 'sample-aed-4',
+      ownerId,
+      merchant: '',
+      amount: 140,
+      currency: 'AED',
+      category: 'Transport',
+      paymentSource: 'Cash',
+      date: daysOffsetIso(-2),
+      note: 'Taxi & parking (category only)',
+      source: 'sample',
+      createdAtMs: Date.now() - 40000,
+    },
+    {
+      id: 'sample-aed-5',
+      ownerId,
+      merchant: 'du Home Fiber',
+      amount: 420,
+      currency: 'AED',
+      category: 'Subscriptions',
+      paymentSource: 'Credit Card',
+      paymentAccountId: 'sample-card-aed-1',
+      paymentAccountName: 'Emirates NBD Titanium',
+      date: daysOffsetIso(-8),
+      note: 'Monthly telecom bill',
+      source: 'sample',
+      createdAtMs: Date.now() - 110000,
+    },
+    {
+      id: 'sample-inr-1',
+      ownerId,
+      merchant: 'Property Tax & Caretaker',
+      amount: 12000,
+      currency: 'INR',
+      category: 'Housing',
+      paymentSource: 'Bank',
+      date: daysOffsetIso(-12),
+      note: 'India property upkeep',
+      source: 'sample',
+      createdAtMs: Date.now() - 160000,
+    },
+    {
+      id: 'sample-inr-2',
+      ownerId,
+      merchant: 'BigBasket Family Order',
+      amount: 5400,
+      currency: 'INR',
+      category: 'Groceries',
+      paymentSource: 'Credit Card',
+      paymentAccountId: 'sample-card-inr-1',
+      paymentAccountName: 'HDFC Regalia Gold',
+      date: daysOffsetIso(-6),
+      note: 'Monthly groceries',
+      source: 'sample',
+      createdAtMs: Date.now() - 80000,
+    },
+    {
+      id: 'sample-inr-3',
+      ownerId,
+      merchant: 'Swiggy Dinner',
+      amount: 1850,
+      currency: 'INR',
+      category: 'Dining',
+      paymentSource: 'Credit Card',
+      paymentAccountId: 'sample-card-inr-2',
+      paymentAccountName: 'ICICI Amazon Pay',
+      date: daysOffsetIso(-3),
+      note: 'Weekend dinner',
+      source: 'sample',
+      createdAtMs: Date.now() - 50000,
+    },
+  ];
+}
+
+export const STARTER_PROMPTS_BY_CURRENCY: Record<Currency, string[]> = {
+  AED: [
+    'Spent 65 AED on credit card at Jones the Grocer today',
+    'Show my combined AED and INR income & asset totals',
+    'How much have I spent on each credit card and when is it due?',
+    'What is my Gold weight, hotel monthly profit share, and receivables?',
+  ],
+  INR: [
+    'Spent ₹480 on credit card at Swiggy today',
+    'Show my combined AED and INR income & asset totals',
+    'What is my monthly profit share from the hotel investment?',
+    'Summarize my open payables, receivables, and upcoming bills',
+  ],
+};
+
+export function getDeadlineInfo(dueDate: string): {
+  daysDiff: number | null;
+  label: string;
+  urgency: 'overdue' | 'today' | 'soon' | 'normal' | 'none';
+} {
+  if (!dueDate || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    return { daysDiff: null, label: 'No deadline set', urgency: 'none' };
+  }
+  const today = new Date();
+  const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const [y, m, d] = dueDate.split('-').map(Number);
+  const dueMid = new Date(y, m - 1, d);
+  const daysDiff = Math.round((dueMid.getTime() - todayMid.getTime()) / (1000 * 60 * 60 * 24));
+
+  if (daysDiff < 0) {
+    const abs = Math.abs(daysDiff);
+    return {
+      daysDiff,
+      label: `Overdue by ${abs} day${abs === 1 ? '' : 's'}`,
+      urgency: 'overdue',
+    };
+  }
+  if (daysDiff === 0) {
+    return { daysDiff: 0, label: 'Due today', urgency: 'today' };
+  }
+  if (daysDiff <= 5) {
+    return {
+      daysDiff,
+      label: `${daysDiff} day${daysDiff === 1 ? '' : 's'} left`,
+      urgency: 'soon',
+    };
+  }
+  return {
+    daysDiff,
+    label: `${daysDiff} days left`,
+    urgency: 'normal',
+  };
+}
+
+export function getSampleBanks(ownerId = 'preview'): BankAccountRecord[] {
+  return [
+    {
+      id: 'sample-bank-aed-1',
+      ownerId,
+      bankName: 'Emirates NBD Salary',
+      accountType: 'Salary',
+      openingBalance: 42000,
+      currency: 'AED',
+      createdAtMs: Date.now() - 300000,
+    },
+    {
+      id: 'sample-bank-aed-2',
+      ownerId,
+      bankName: 'ADCB Everyday Savings',
+      accountType: 'Savings',
+      openingBalance: 18500,
+      currency: 'AED',
+      createdAtMs: Date.now() - 200000,
+    },
+    {
+      id: 'sample-bank-inr-1',
+      ownerId,
+      bankName: 'HDFC Imperia Salary',
+      accountType: 'Salary',
+      openingBalance: 485000,
+      currency: 'INR',
+      createdAtMs: Date.now() - 300000,
+    },
+    {
+      id: 'sample-bank-inr-2',
+      ownerId,
+      bankName: 'ICICI NRE / Savings',
+      accountType: 'Savings',
+      openingBalance: 240000,
+      currency: 'INR',
+      createdAtMs: Date.now() - 200000,
+    },
+  ];
+}
+
+export function computeLedgerSummary(
+  transactions: TransactionRecord[],
+  settings: UserSettings,
+  incomes: IncomeSourceRecord[],
+  assets: AssetHoldingRecord[],
+  cards: CreditCardRecord[],
+  bills: RecurringBillRecord[],
+  debts: DebtLedgerRecord[],
+  banks: BankAccountRecord[] = []
+): LedgerSummary {
+  const cur = settings.currency;
+  const fx = settings.fxAedToInr > 0 ? settings.fxAedToInr : 23.0;
+
+  // Multi-currency totals across BOTH AED and INR
+  const aedIncomeDirect = incomes
+    .filter((i) => i.currency === 'AED')
+    .reduce((s, i) => s + Number(i.amount || 0), 0);
+  const inrIncomeDirect = incomes
+    .filter((i) => i.currency === 'INR')
+    .reduce((s, i) => s + Number(i.amount || 0), 0);
+
+  const aedAssetMonthlyProfit = assets
+    .filter((a) => a.currency === 'AED')
+    .reduce((s, a) => s + computeAssetMonthlyProfitShare(a).userShareProfit, 0);
+  const inrAssetMonthlyProfit = assets
+    .filter((a) => a.currency === 'INR')
+    .reduce((s, a) => s + computeAssetMonthlyProfitShare(a).userShareProfit, 0);
+
+  const aedIncome = Math.round((aedIncomeDirect + Math.max(0, aedAssetMonthlyProfit)) * 100) / 100;
+  const inrIncome = Math.round((inrIncomeDirect + Math.max(0, inrAssetMonthlyProfit)) * 100) / 100;
+
+  const aedSpent =
+    Math.round(
+      transactions
+        .filter((t) => t.currency === 'AED')
+        .reduce((s, t) => s + Number(t.amount || 0), 0) * 100
+    ) / 100;
+  const inrSpent =
+    Math.round(
+      transactions
+        .filter((t) => t.currency === 'INR')
+        .reduce((s, t) => s + Number(t.amount || 0), 0) * 100
+    ) / 100;
+
+  const aedAssets =
+    Math.round(
+      assets
+        .filter((a) => a.currency === 'AED')
+        .reduce((s, a) => s + Number(a.value || 0), 0) * 100
+    ) / 100;
+  const inrAssets =
+    Math.round(
+      assets
+        .filter((a) => a.currency === 'INR')
+        .reduce((s, a) => s + Number(a.value || 0), 0) * 100
+    ) / 100;
+
+  const multiCurrency: MultiCurrencyTotals = {
+    aedIncome,
+    inrIncome,
+    aedSpent,
+    inrSpent,
+    aedAssets,
+    inrAssets,
+    aedAssetMonthlyProfit,
+    inrAssetMonthlyProfit,
+    combinedIncomeInAed: Math.round((aedIncome + inrIncome / fx) * 100) / 100,
+    combinedIncomeInInr: Math.round((inrIncome + aedIncome * fx) * 100) / 100,
+    combinedAssetsInAed: Math.round((aedAssets + inrAssets / fx) * 100) / 100,
+    combinedAssetsInInr: Math.round((inrAssets + aedAssets * fx) * 100) / 100,
+  };
+
+  // Active-currency scoped calculations
+  const scopedTx = transactions.filter((t) => t.currency === cur);
+  const scopedIncomes = incomes.filter((i) => i.currency === cur);
+  const scopedAssets = assets.filter((a) => a.currency === cur);
+  const scopedCards = cards.filter((c) => c.currency === cur);
+  const scopedBanks = banks.filter((b) => b.currency === cur);
+  const scopedBills = bills.filter((b) => b.currency === cur && b.active);
+  const scopedDebts = debts.filter((d) => d.currency === cur && d.status === 'open');
+
+  const assetProfitShareIncome = cur === 'AED' ? aedAssetMonthlyProfit : inrAssetMonthlyProfit;
+  const incomeFromSources = scopedIncomes.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const monthlyIncome =
+    scopedIncomes.length > 0 || assetProfitShareIncome > 0
+      ? Math.round((incomeFromSources + Math.max(0, assetProfitShareIncome)) * 100) / 100
+      : settings.monthlyIncome;
+
+  const totalSpent = scopedTx.reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const safeToSpend = monthlyIncome - totalSpent;
+  const projectedSurplus = safeToSpend;
+  const savingsGap = Math.max(0, settings.savingsTarget - projectedSurplus);
+
+  const totalAssetsValue = scopedAssets.reduce((sum, a) => sum + Number(a.value || 0), 0);
+  const goldAndSilverValue = scopedAssets
+    .filter((a) => /^(gold|silver)$/i.test(a.assetType))
+    .reduce((sum, a) => sum + Number(a.value || 0), 0);
+  const totalGoldGrams = scopedAssets
+    .filter((a) => /^gold$/i.test(a.assetType))
+    .reduce((sum, a) => sum + Number(a.weightGrams || 0), 0);
+
+  const totalReceivablesOpen = scopedDebts
+    .filter((d) => d.kind === 'receivable')
+    .reduce((s, d) => s + Number(d.amount || 0), 0);
+  const totalPayablesOpen = scopedDebts
+    .filter((d) => d.kind === 'payable')
+    .reduce((s, d) => s + Number(d.amount || 0), 0);
+
+  const totalMonthlyBills = scopedBills.reduce((s, b) => {
+    const amt = Number(b.amount || 0);
+    if (b.frequency === 'Yearly') return s + amt / 12;
+    if (b.frequency === 'Quarterly') return s + amt / 3;
+    if (b.frequency === 'Weekly') return s + amt * 4.33;
+    return s + amt;
+  }, 0);
+
+  const categorySet = new Set<string>([
+    ...DEFAULT_EXPENSE_CATEGORIES,
+    ...(settings.customExpenseCategories || []),
+    ...scopedTx.map((t) => t.category),
+  ]);
+
+  const categories: CategoryHealth[] = Array.from(categorySet).map((category) => {
+    const spent = scopedTx
+      .filter((t) => t.category === category)
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const limit = Number(settings.budgets[category] || 0);
+    const remaining = limit - spent;
+    const percentUsed = limit > 0 ? (spent / limit) * 100 : spent > 0 ? 100 : 0;
+    const status: CategoryHealth['status'] =
+      limit > 0
+        ? percentUsed >= 95
+          ? 'over'
+          : percentUsed >= 75
+          ? 'warning'
+          : 'healthy'
+        : 'healthy';
+
+    return {
+      category,
+      spent: Math.round(spent * 100) / 100,
+      limit,
+      remaining: Math.round(remaining * 100) / 100,
+      percentUsed,
+      status,
+    };
+  });
+
+  const paymentSources: PaymentSourceBreakdown[] = PAYMENT_SOURCES.map((source) => {
+    const items = scopedTx.filter((t) => (t.paymentSource || 'Bank') === source);
+    const spent = items.reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    return {
+      source,
+      spent: Math.round(spent * 100) / 100,
+      count: items.length,
+      percentOfSpend: totalSpent > 0 ? (spent / totalSpent) * 100 : 0,
+    };
+  });
+
+  const cardSummaries: CardSummary[] = scopedCards.map((card) => {
+    const monthlySpend = scopedTx
+      .filter(
+        (t) =>
+          t.paymentSource === 'Credit Card' &&
+          (t.paymentAccountId === card.id || t.paymentAccountName === card.name)
+      )
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totalUsed = Math.round((Number(card.openingBalance || 0) + monthlySpend) * 100) / 100;
+    const availableCredit = Math.max(0, Math.round((card.creditLimit - totalUsed) * 100) / 100);
+    const utilizationPct = card.creditLimit > 0 ? Math.min(100, (totalUsed / card.creditLimit) * 100) : 0;
+    return {
+      card,
+      monthlySpend: Math.round(monthlySpend * 100) / 100,
+      totalUsed,
+      availableCredit,
+      utilizationPct,
+    };
+  });
+
+  const bankSummaries: BankSummary[] = scopedBanks.map((bank) => {
+    const monthlySpend = scopedTx
+      .filter(
+        (t) =>
+          (t.paymentSource === 'Bank' || t.paymentSource === 'Savings') &&
+          (t.paymentAccountId === bank.id || t.paymentAccountName === bank.bankName)
+      )
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
+    const currentBalance = Math.round((Number(bank.openingBalance || 0) - monthlySpend) * 100) / 100;
+    return {
+      bank,
+      monthlySpend: Math.round(monthlySpend * 100) / 100,
+      currentBalance,
+    };
+  });
+
+  const topDiscretionary = categories
+    .filter((c) => c.category !== 'Housing' && c.spent > 0)
+    .sort((a, b) => b.spent - a.spent)
+    .slice(0, 2);
+
+  return {
+    currency: cur,
+    monthlyIncome,
+    assetProfitShareIncome: Math.round(assetProfitShareIncome * 100) / 100,
+    totalSpent: Math.round(totalSpent * 100) / 100,
+    safeToSpend: Math.round(safeToSpend * 100) / 100,
+    savingsTarget: settings.savingsTarget,
+    projectedSurplus: Math.round(projectedSurplus * 100) / 100,
+    savingsGap: Math.round(savingsGap * 100) / 100,
+    totalAssetsValue: Math.round(totalAssetsValue * 100) / 100,
+    goldAndSilverValue: Math.round(goldAndSilverValue * 100) / 100,
+    totalGoldGrams: Math.round(totalGoldGrams * 100) / 100,
+    totalReceivablesOpen: Math.round(totalReceivablesOpen * 100) / 100,
+    totalPayablesOpen: Math.round(totalPayablesOpen * 100) / 100,
+    totalMonthlyBills: Math.round(totalMonthlyBills * 100) / 100,
+    categories,
+    topDiscretionary,
+    paymentSources,
+    cardSummaries,
+    bankSummaries,
+    multiCurrency,
+  };
+}

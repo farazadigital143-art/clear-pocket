@@ -1,0 +1,16 @@
+.git/
+.env
+.env.*
+.next/cache/
+node_modules/.cache/
+.cache/
+.turbo/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo
+upload/
+Playbook_-_Personal_Finance_Manager_AI_Assistant.pdf
+.gemini/
+.gradle/
+.android/

@@ -1,0 +1,46 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    overflow-x: hidden;
+    background-color: #f3f4f9;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type='range'].budget-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e4e7f5;
+  outline: none;
+}
+
+input[type='range'].budget-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #525ceb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(82, 92, 235, 0.35);
+  cursor: pointer;
+}
+
+input[type='range'].budget-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #525ceb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(82, 92, 235, 0.35);
+  cursor: pointer;
+}

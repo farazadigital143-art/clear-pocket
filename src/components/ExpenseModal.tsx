@@ -1,0 +1,566 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Building, CreditCard, Plus, X } from 'lucide-react';
+import {
+  BANK_ACCOUNT_TYPES,
+  PAYMENT_SOURCES,
+  formatCurrency,
+  getTodayIso,
+  type BankAccountType,
+  type BankSummary,
+  type CardSummary,
+  type Currency,
+  type PaymentSource,
+} from '../lib/ledger';
+
+interface ExpenseModalProps {
+  currency: Currency;
+  categories: string[];
+  cardSummaries: CardSummary[];
+  bankSummaries: BankSummary[];
+  isOpen: boolean;
+  onClose: () => void;
+  onAddCategory: (name: string) => Promise<void>;
+  onQuickAddCard: (data: {
+    name: string;
+    creditLimit: number;
+    openingBalance: number;
+    dueDay: number;
+    currency: Currency;
+  }) => Promise<string | null>;
+  onQuickAddBank: (data: {
+    bankName: string;
+    accountType: BankAccountType;
+    openingBalance: number;
+    currency: Currency;
+  }) => Promise<string | null>;
+  onSubmit: (data: {
+    merchant: string;
+    amount: number;
+    currency: Currency;
+    category: string;
+    paymentSource: PaymentSource;
+    paymentAccountId?: string;
+    paymentAccountName?: string;
+    date: string;
+    note: string;
+  }) => Promise<void>;
+}
+
+export function ExpenseModal({
+  currency,
+  categories,
+  cardSummaries,
+  bankSummaries,
+  isOpen,
+  onClose,
+  onAddCategory,
+  onQuickAddCard,
+  onQuickAddBank,
+  onSubmit,
+}: ExpenseModalProps) {
+  const [txCurrency, setTxCurrency] = useState<Currency>(currency);
+  const [merchant, setMerchant] = useState('');
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState<string>(categories[0] || 'Dining');
+  const [showNewCat, setShowNewCat] = useState(false);
+  const [newCatDraft, setNewCatDraft] = useState('');
+
+  const [paymentSource, setPaymentSource] = useState<PaymentSource>('Bank');
+  const [selectedCardId, setSelectedCardId] = useState<string>('');
+  const [selectedBankId, setSelectedBankId] = useState<string>('');
+
+  // Quick add card
+  const [showQuickCard, setShowQuickCard] = useState(false);
+  const [quickCardName, setQuickCardName] = useState('');
+  const [quickCardLimit, setQuickCardLimit] = useState('');
+  const [quickCardDueDay, setQuickCardDueDay] = useState('15');
+
+  // Quick add bank
+  const [showQuickBank, setShowQuickBank] = useState(false);
+  const [quickBankName, setQuickBankName] = useState('');
+  const [quickBankType, setQuickBankType] = useState<BankAccountType>('Salary');
+  const [quickBankBal, setQuickBankBal] = useState('');
+
+  const [date, setDate] = useState(getTodayIso());
+  const [note, setNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setTxCurrency(currency);
+  }, [currency]);
+
+  const matchingCards = cardSummaries.filter((cs) => cs.card.currency === txCurrency);
+  const matchingBanks = bankSummaries.filter((bs) => bs.bank.currency === txCurrency);
+
+  useEffect(() => {
+    if (paymentSource === 'Credit Card' && matchingCards.length > 0) {
+      if (!matchingCards.some((c) => c.card.id === selectedCardId)) {
+        setSelectedCardId(matchingCards[0].card.id);
+      }
+    }
+    if ((paymentSource === 'Bank' || paymentSource === 'Savings') && matchingBanks.length > 0) {
+      if (!matchingBanks.some((b) => b.bank.id === selectedBankId)) {
+        setSelectedBankId(matchingBanks[0].bank.id);
+      }
+    }
+  }, [paymentSource, txCurrency, matchingCards.length, matchingBanks.length]);
+
+  if (!isOpen) return null;
+
+  async function handleAddCustomCategory() {
+    const cleaned = newCatDraft.trim().slice(0, 40);
+    if (!cleaned) return;
+    await onAddCategory(cleaned);
+    setCategory(cleaned);
+    setNewCatDraft('');
+    setShowNewCat(false);
+  }
+
+  async function handleSaveQuickCard() {
+    const name = quickCardName.trim().slice(0, 80);
+    const limit = Number(quickCardLimit);
+    const dueDay = Math.round(Math.min(31, Math.max(1, Number(quickCardDueDay) || 15)));
+    if (!name || !Number.isFinite(limit) || limit <= 0) {
+      setError('Enter a card name and valid credit limit.');
+      return;
+    }
+    const newId = await onQuickAddCard({
+      name,
+      creditLimit: Math.round(limit * 100) / 100,
+      openingBalance: 0,
+      dueDay,
+      currency: txCurrency,
+    });
+    if (newId) setSelectedCardId(newId);
+    setQuickCardName('');
+    setQuickCardLimit('');
+    setShowQuickCard(false);
+    setError('');
+  }
+
+  async function handleSaveQuickBank() {
+    const bankName = quickBankName.trim().slice(0, 80);
+    const openingBalance = Math.max(0, Number(quickBankBal || 0));
+    if (!bankName) {
+      setError('Enter a bank account name.');
+      return;
+    }
+    const newId = await onQuickAddBank({
+      bankName,
+      accountType: quickBankType,
+      openingBalance: Math.round(openingBalance * 100) / 100,
+      currency: txCurrency,
+    });
+    if (newId) setSelectedBankId(newId);
+    setQuickBankName('');
+    setQuickBankBal('');
+    setShowQuickBank(false);
+    setError('');
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    const trimmedMerchant = merchant.trim().slice(0, 80);
+    const numericAmount = Number(amount);
+
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 100000000) {
+      setError('Enter a valid amount greater than zero.');
+      return;
+    }
+    if (!category.trim() || category.trim().length > 40) {
+      setError('Choose or add an expense category.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setError('Select a valid date.');
+      return;
+    }
+
+    let accountId = '';
+    let accountName = '';
+    if (paymentSource === 'Credit Card') {
+      const chosenCard = matchingCards.find((c) => c.card.id === selectedCardId)?.card;
+      accountId = chosenCard?.id || '';
+      accountName = chosenCard?.name || '';
+    } else if (paymentSource === 'Bank' || paymentSource === 'Savings') {
+      const chosenBank = matchingBanks.find((b) => b.bank.id === selectedBankId)?.bank;
+      accountId = chosenBank?.id || '';
+      accountName = chosenBank?.bankName || '';
+    }
+
+    try {
+      setSubmitting(true);
+      await onSubmit({
+        merchant: trimmedMerchant,
+        amount: Math.round(numericAmount * 100) / 100,
+        currency: txCurrency,
+        category: category.trim().slice(0, 40),
+        paymentSource,
+        paymentAccountId: accountId,
+        paymentAccountName: accountName,
+        date,
+        note: note.trim().slice(0, 200),
+      });
+      setMerchant('');
+      setAmount('');
+      setNote('');
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save expense.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-expense-title"
+    >
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 id="add-expense-title" className="text-lg font-bold text-slate-900">
+              Add Expense
+            </h2>
+            <p className="text-xs text-slate-500">
+              Choose category, optional merchant, and exact Bank Account or Credit Card.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          {/* Currency + Amount */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Currency</label>
+              <select
+                value={txCurrency}
+                onChange={(e) => setTxCurrency(e.target.value as Currency)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-[#525CEB]"
+              >
+                <option value="AED">AED</option>
+                <option value="INR">INR ₹</option>
+              </select>
+            </div>
+            <div className="col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Amount ({txCurrency})
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder={txCurrency === 'INR' ? '450' : '65.00'}
+                className="tabular-nums w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#525CEB] focus:ring-2 focus:ring-[#525CEB]/15"
+                required
+              />
+            </div>
+          </div>
+
+          {/* Category + Add Custom Category */}
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-xs font-semibold text-slate-700">Category</label>
+              <button
+                type="button"
+                onClick={() => setShowNewCat((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#525CEB] hover:underline"
+              >
+                <Plus className="h-3 w-3" />
+                Add Category
+              </button>
+            </div>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#525CEB]"
+            >
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            {showNewCat && (
+              <div className="mt-2 flex gap-2">
+                <input
+                  type="text"
+                  value={newCatDraft}
+                  onChange={(e) => setNewCatDraft(e.target.value)}
+                  maxLength={40}
+                  placeholder="e.g., Medical, Education, Family"
+                  className="flex-1 rounded-xl border border-indigo-200 bg-[#F5F6FF] px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#525CEB]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomCategory}
+                  className="rounded-xl bg-[#525CEB] px-3 py-2 text-xs font-semibold text-white hover:bg-[#434CD8]"
+                >
+                  Add
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Optional Merchant */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Merchant <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input
+              type="text"
+              value={merchant}
+              onChange={(e) => setMerchant(e.target.value)}
+              maxLength={80}
+              placeholder="Leave blank to track by category only"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#525CEB] focus:ring-2 focus:ring-[#525CEB]/15"
+            />
+          </div>
+
+          {/* Paid From + Specific Bank OR Specific Credit Card Dropdown */}
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">Paid From</label>
+            <div className="flex flex-wrap gap-1.5">
+              {PAYMENT_SOURCES.map((src) => {
+                const active = paymentSource === src;
+                return (
+                  <button
+                    key={src}
+                    type="button"
+                    onClick={() => setPaymentSource(src)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'border-[#525CEB] bg-[#525CEB] text-white shadow-2xs'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-white'
+                    }`}
+                  >
+                    {src}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Multiple Bank Accounts Sub-Dropdown */}
+            {(paymentSource === 'Bank' || paymentSource === 'Savings') && (
+              <div className="mt-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                    <Building className="h-3.5 w-3.5" />
+                    Select Bank Account ({txCurrency})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickBank((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700 hover:underline"
+                  >
+                    <Plus className="h-3 w-3" />
+                    New Bank
+                  </button>
+                </div>
+
+                {matchingBanks.length > 0 ? (
+                  <select
+                    value={selectedBankId}
+                    onChange={(e) => setSelectedBankId(e.target.value)}
+                    className="w-full rounded-lg border border-emerald-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600"
+                  >
+                    {matchingBanks.map((bs) => (
+                      <option key={bs.bank.id} value={bs.bank.id}>
+                        {bs.bank.bankName} ({bs.bank.accountType}) · Bal {formatCurrency(bs.currentBalance, bs.bank.currency)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    No {txCurrency} bank accounts yet — click &ldquo;+ New Bank&rdquo; to add one.
+                  </p>
+                )}
+
+                {showQuickBank && (
+                  <div className="mt-2 space-y-2 border-t border-emerald-200/60 pt-2">
+                    <input
+                      type="text"
+                      value={quickBankName}
+                      onChange={(e) => setQuickBankName(e.target.value)}
+                      maxLength={80}
+                      placeholder="Bank name (e.g., ENBD Salary, HDFC Bank)"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={quickBankType}
+                        onChange={(e) => setQuickBankType(e.target.value as BankAccountType)}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                      >
+                        {BANK_ACCOUNT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min="0"
+                        value={quickBankBal}
+                        onChange={(e) => setQuickBankBal(e.target.value)}
+                        placeholder={`Balance (${txCurrency})`}
+                        className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveQuickBank}
+                      className="w-full rounded-lg bg-emerald-600 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Save Bank Account
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Multiple Credit Cards Sub-Dropdown */}
+            {paymentSource === 'Credit Card' && (
+              <div className="mt-2.5 rounded-xl border border-indigo-100 bg-[#F5F6FF] p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#434CD8]">
+                    <CreditCard className="h-3.5 w-3.5" />
+                    Select Credit Card ({txCurrency})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickCard((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#525CEB] hover:underline"
+                  >
+                    <Plus className="h-3 w-3" />
+                    New Card
+                  </button>
+                </div>
+
+                {matchingCards.length > 0 ? (
+                  <select
+                    value={selectedCardId}
+                    onChange={(e) => setSelectedCardId(e.target.value)}
+                    className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#525CEB]"
+                  >
+                    {matchingCards.map((cs) => (
+                      <option key={cs.card.id} value={cs.card.id}>
+                        {cs.card.name} · Avail {formatCurrency(cs.availableCredit, cs.card.currency)} · Due {cs.card.dueDay}th
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    No {txCurrency} credit cards yet — click &ldquo;+ New Card&rdquo; to link one.
+                  </p>
+                )}
+
+                {showQuickCard && (
+                  <div className="mt-2 space-y-2 border-t border-indigo-100 pt-2">
+                    <input
+                      type="text"
+                      value={quickCardName}
+                      onChange={(e) => setQuickCardName(e.target.value)}
+                      maxLength={80}
+                      placeholder="Card name (e.g., ENBD Visa, HDFC Regalia)"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        min="1"
+                        value={quickCardLimit}
+                        onChange={(e) => setQuickCardLimit(e.target.value)}
+                        placeholder={`Limit (${txCurrency})`}
+                        className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        max="31"
+                        value={quickCardDueDay}
+                        onChange={(e) => setQuickCardDueDay(e.target.value)}
+                        placeholder="Due Day (1-31)"
+                        className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveQuickCard}
+                      className="w-full rounded-lg bg-[#525CEB] py-1.5 text-xs font-semibold text-white"
+                    >
+                      Save Credit Card
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Date</label>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#525CEB]"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Note</label>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={200}
+                placeholder="Optional note"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#525CEB]"
+              />
+            </div>
+          </div>
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-xl bg-[#525CEB] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#434CD8] disabled:opacity-60"
+            >
+              {submitting ? 'Saving...' : 'Save Expense'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

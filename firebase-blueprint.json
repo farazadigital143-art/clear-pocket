@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered account profile for Admin and User role management (keyed by Firebase Auth UID).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 320 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "role": { "type": "string", "pattern": "^(admin|user)$" },
+        "status": { "type": "string", "pattern": "^(active|suspended)$" },
+        "createdAt": { "type": "string" },
+        "lastLoginAt": { "type": "string" }
+      },
+      "required": ["uid", "displayName", "email", "role", "status", "createdAt", "lastLoginAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Expense entry with optional merchant, custom category, payment source, and linked Bank Account or Credit Card.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "merchant": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "category": { "type": "string", "maxLength": 40 },
+        "paymentSource": { "type": "string", "pattern": "^(Bank|Cash|Credit Card|Savings|Loan)$" },
+        "paymentAccountId": { "type": "string", "maxLength": 128 },
+        "paymentAccountName": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "source": { "type": "string", "pattern": "^(manual|nora|csv|sample|bill)$" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "merchant", "amount", "currency", "category", "paymentSource", "date", "note", "source", "createdAt"]
+    },
+    "IncomeSource": {
+      "title": "IncomeSource",
+      "description": "Editable monthly income stream supporting custom categories in AED or INR.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "incomeType": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "name", "incomeType", "amount", "currency", "createdAt"]
+    },
+    "AssetHolding": {
+      "title": "AssetHolding",
+      "description": "Investment holding supporting Gold grams/karats top-ups, purchase price/date, and business/hotel profit share.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "assetType": { "type": "string", "maxLength": 40 },
+        "quantity": { "type": "string", "maxLength": 40 },
+        "weightGrams": { "type": "number" },
+        "karat": { "type": "string", "maxLength": 20 },
+        "value": { "type": "number" },
+        "purchasePrice": { "type": "number" },
+        "purchaseDate": { "type": "string", "maxLength": 10 },
+        "monthlyRevenue": { "type": "number" },
+        "monthlyExpense": { "type": "number" },
+        "shareRatio": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "name", "assetType", "quantity", "value", "currency", "note", "createdAt"]
+    },
+    "CreditCard": {
+      "title": "CreditCard",
+      "description": "User-owned credit card tracking credit limit, opening balance, monthly spend, and statement due day.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "creditLimit": { "type": "number" },
+        "openingBalance": { "type": "number" },
+        "dueDay": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "name", "creditLimit", "openingBalance", "dueDay", "currency", "createdAt"]
+    },
+    "BankAccount": {
+      "title": "BankAccount",
+      "description": "User-owned bank account tracking bank name, account type, opening balance, and linked bank spends.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "accountType": { "type": "string", "pattern": "^(Current|Savings|Salary|Business)$" },
+        "openingBalance": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "bankName", "accountType", "openingBalance", "currency", "createdAt"]
+    },
+    "RecurringBill": {
+      "title": "RecurringBill",
+      "description": "Recurring subscription or periodical bill (telephone, loans, Netflix, utilities, etc.).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "billType": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "frequency": { "type": "string", "pattern": "^(Monthly|Quarterly|Yearly|Weekly)$" },
+        "nextDueDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "paymentSource": { "type": "string", "pattern": "^(Bank|Cash|Credit Card|Savings|Loan)$" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "name", "billType", "amount", "currency", "frequency", "nextDueDate", "paymentSource", "active", "createdAt"]
+    },
+    "DebtLedgerItem": {
+      "title": "DebtLedgerItem",
+      "description": "Personal account payable or receivable with explicit deadline date for pending-days tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "pattern": "^(receivable|payable)$" },
+        "personName": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "dueDate": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "pattern": "^(open|settled)$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "kind", "personName", "amount", "currency", "dueDate", "status", "note", "createdAt"]
+    },
+    "CustomTracker": {
+      "title": "CustomTracker",
+      "description": "User-added custom financial tracker widget.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 60 },
+        "currentAmount": { "type": "number" },
+        "targetAmount": { "type": "number" },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "title", "currentAmount", "targetAmount", "currency", "createdAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user preferences, custom categories, budgets, FX rate, and visible feature toggles.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "monthlyIncome": { "type": "number" },
+        "savingsTarget": { "type": "number" },
+        "fxAedToInr": { "type": "number" },
+        "budgets": { "type": "object" },
+        "visibleFeatures": { "type": "object" },
+        "customExpenseCategories": { "type": "array" },
+        "customIncomeCategories": { "type": "array" },
+        "customAssetCategories": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["ownerId", "currency", "monthlyIncome", "savingsTarget", "budgets", "updatedAt"]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Chat message between user and Nora AI Assistant.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "pattern": "^(user|assistant)$" },
+        "content": { "type": "string", "maxLength": 2000 },
+        "currency": { "type": "string", "pattern": "^(AED|INR)$" },
+        "actionTransactionId": { "type": "string", "maxLength": 128 },
+        "actionSummary": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["ownerId", "role", "content", "currency", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "Account profiles for Admin and User role management." },
+    "/transactions/{transactionId}": { "schema": "Transaction", "description": "User expenses linked to optional Bank or Credit Card." },
+    "/incomes/{incomeId}": { "schema": "IncomeSource", "description": "Editable monthly income sources with custom categories." },
+    "/assets/{assetId}": { "schema": "AssetHolding", "description": "Assets including Gold (grams/karats), Land, Hotels, Stocks." },
+    "/cards/{cardId}": { "schema": "CreditCard", "description": "Multiple credit cards with limits, balances, and due days." },
+    "/banks/{bankId}": { "schema": "BankAccount", "description": "Multiple bank accounts with balances and bank-linked spends." },
+    "/bills/{billId}": { "schema": "RecurringBill", "description": "Subscriptions and periodical bills." },
+    "/debts/{debtId}": { "schema": "DebtLedgerItem", "description": "Personal accounts payable and receivable with deadlines." },
+    "/trackers/{trackerId}": { "schema": "CustomTracker", "description": "Custom financial tracker cards." },
+    "/settings/{userId}": { "schema": "UserSettings", "description": "Per-user settings, custom categories, and feature toggles." },
+    "/messages/{messageId}": { "schema": "AssistantMessage", "description": "Nora AI assistant conversation messages." }
+  }
+}

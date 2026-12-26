@@ -1,0 +1,385 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - users/{userId}: uid (==userId), email (0..120), displayName (1..80), photoURL (0..500 opt),
+//   role (admin|user), status (active|suspended), createdAt (timestamp), lastLoginAt (timestamp)
+// - banks: ownerId, bankName (1..80), accountType (Current|Savings|Salary|Business),
+//   openingBalance (>=0), currency (AED|INR), createdAt (timestamp)
+// - transactions: ownerId, merchant (0..80 optional), amount (>0), currency (AED|INR), category (1..40),
+//   paymentSource (Bank|Cash|Credit Card|Savings|Loan), paymentAccountId (0..128 opt), paymentAccountName (0..80 opt),
+//   date (YYYY-MM-DD), note (0..200), source (manual|nora|csv|sample|bill), createdAt (timestamp)
+// - incomes: ownerId, name (1..80), incomeType (1..40), amount (>0), currency (AED|INR), createdAt (timestamp)
+// - assets: ownerId, name (1..80), assetType (1..40), quantity (0..40), weightGrams (>=0 opt), karat (0..20 opt),
+//   value (>0), purchasePrice (>=0 opt), purchaseDate (0..10 opt), monthlyRevenue (>=0 opt), monthlyExpense (>=0 opt),
+//   shareRatio (0..100 opt), currency (AED|INR), note (0..200), createdAt (timestamp)
+// - cards: ownerId, name (1..80), creditLimit (>0), openingBalance (>=0), dueDay (int 1..31), currency (AED|INR), createdAt
+// - bills: ownerId, name (1..80), billType (1..40), amount (>0), currency (AED|INR), frequency, nextDueDate, paymentSource, active (bool), createdAt
+// - debts: ownerId, kind (receivable|payable), personName (1..80), amount (>0), currency (AED|INR), dueDate (0..10), status (open|settled), note (0..200), createdAt
+// - trackers: ownerId, title (1..60), currentAmount (>=0), targetAmount (>0), currency (AED|INR), createdAt
+// - settings/{userId}: ownerId (==userId), currency, monthlyIncome, savingsTarget, fxAedToInr (opt), budgets (map <=40),
+//   visibleFeatures (9-bool map opt), customExpenseCategories/customIncomeCategories/customAssetCategories (list <=30 opt), updatedAt
+// - messages: ownerId, role (user|assistant), content (1..2000), currency (AED|INR), actionTransactionId (opt), actionSummary (opt), createdAt
+//
+// Access Matrix:
+// - users/{userId} -> get: isOwner(userId) || isAdmin(); list: isAdmin() only (protects PII);
+//   create: isOwner(userId) + uid==userId + timestamps==request.time + status=='active' + role=='user' (or 'admin' only for bootstrapped isAdmin());
+//   update: uid/createdAt/role immutable; owner may update own display metadata + lastLoginAt (status immutable); admin may update status;
+//   delete: isAdmin() only.
+// - banks, transactions, incomes, assets, cards, bills, debts, trackers -> get/list/delete: owner only (resource.data.ownerId == request.auth.uid);
+//   create: owner only + ownerId == request.auth.uid + createdAt == request.time + schema validator;
+//   update: owner only + ownerId/createdAt immutable + schema validator.
+// - settings/{userId} -> get/delete: isOwner(userId); list: denied; create/update: isOwner(userId) + ownerId immutable + updatedAt == request.time + isValidSettings.
+// - messages -> get/list/delete: owner only; create: owner only + isValidMessage; update: denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'farazadigital143@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidCurrency(val) {
+      return val is string && val in ['AED', 'INR'];
+    }
+
+    function isValidPaymentSource(val) {
+      return val is string && val in ['Bank', 'Cash', 'Credit Card', 'Savings', 'Loan'];
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalDateString(val) {
+      return val is string && (val.size() == 0 || (val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function isValidVisibleFeatures(vf) {
+      return vf is map
+        && vf.keys().hasAll(['incomeSources', 'budgetHealth', 'spendSources', 'assets', 'bills', 'payables', 'savingsSimulator', 'csvImport', 'noraAssistant'])
+        && vf.keys().hasOnly(['incomeSources', 'budgetHealth', 'spendSources', 'assets', 'bills', 'payables', 'savingsSimulator', 'csvImport', 'noraAssistant'])
+        && vf.incomeSources is bool
+        && vf.budgetHealth is bool
+        && vf.spendSources is bool
+        && vf.assets is bool
+        && vf.bills is bool
+        && vf.payables is bool
+        && vf.savingsSimulator is bool
+        && vf.csvImport is bool
+        && vf.noraAssistant is bool;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'lastLoginAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'status', 'createdAt', 'lastLoginAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.role is string && data.role in ['admin', 'user']
+        && data.status is string && data.status in ['active', 'suspended']
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    function isValidBank(data) {
+      return data.keys().hasAll(['ownerId', 'bankName', 'accountType', 'openingBalance', 'currency', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'bankName', 'accountType', 'openingBalance', 'currency', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 80
+        && data.accountType is string && data.accountType in ['Current', 'Savings', 'Salary', 'Business']
+        && data.openingBalance is number && data.openingBalance >= 0 && data.openingBalance <= 1000000000
+        && isValidCurrency(data.currency)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['ownerId', 'merchant', 'amount', 'currency', 'category', 'paymentSource', 'date', 'note', 'source', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'merchant', 'amount', 'currency', 'category', 'paymentSource', 'paymentAccountId', 'paymentAccountName', 'date', 'note', 'source', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.merchant is string && data.merchant.size() <= 80
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && isValidCurrency(data.currency)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && isValidPaymentSource(data.paymentSource)
+        && (!('paymentAccountId' in data) || (data.paymentAccountId is string && data.paymentAccountId.size() <= 128))
+        && (!('paymentAccountName' in data) || (data.paymentAccountName is string && data.paymentAccountName.size() <= 80))
+        && isValidDateString(data.date)
+        && data.note is string && data.note.size() <= 200
+        && data.source is string && data.source in ['manual', 'nora', 'csv', 'sample', 'bill']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidIncome(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'incomeType', 'amount', 'currency', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'incomeType', 'amount', 'currency', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.incomeType is string && data.incomeType.size() >= 1 && data.incomeType.size() <= 40
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && isValidCurrency(data.currency)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAsset(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'assetType', 'quantity', 'value', 'currency', 'note', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'assetType', 'quantity', 'weightGrams', 'karat', 'value', 'purchasePrice', 'purchaseDate', 'monthlyRevenue', 'monthlyExpense', 'shareRatio', 'currency', 'note', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.assetType is string && data.assetType.size() >= 1 && data.assetType.size() <= 40
+        && data.quantity is string && data.quantity.size() <= 40
+        && (!('weightGrams' in data) || (data.weightGrams is number && data.weightGrams >= 0 && data.weightGrams <= 100000000))
+        && (!('karat' in data) || (data.karat is string && data.karat.size() <= 20))
+        && data.value is number && data.value > 0 && data.value <= 1000000000
+        && (!('purchasePrice' in data) || (data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 1000000000))
+        && (!('purchaseDate' in data) || isValidOptionalDateString(data.purchaseDate))
+        && (!('monthlyRevenue' in data) || (data.monthlyRevenue is number && data.monthlyRevenue >= 0 && data.monthlyRevenue <= 1000000000))
+        && (!('monthlyExpense' in data) || (data.monthlyExpense is number && data.monthlyExpense >= 0 && data.monthlyExpense <= 1000000000))
+        && (!('shareRatio' in data) || (data.shareRatio is number && data.shareRatio >= 0 && data.shareRatio <= 100))
+        && isValidCurrency(data.currency)
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCard(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'creditLimit', 'openingBalance', 'dueDay', 'currency', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'creditLimit', 'openingBalance', 'dueDay', 'currency', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.creditLimit is number && data.creditLimit > 0 && data.creditLimit <= 1000000000
+        && data.openingBalance is number && data.openingBalance >= 0 && data.openingBalance <= 1000000000
+        && data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31
+        && isValidCurrency(data.currency)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBill(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'billType', 'amount', 'currency', 'frequency', 'nextDueDate', 'paymentSource', 'active', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'billType', 'amount', 'currency', 'frequency', 'nextDueDate', 'paymentSource', 'active', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.billType is string && data.billType.size() >= 1 && data.billType.size() <= 40
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && isValidCurrency(data.currency)
+        && data.frequency is string && data.frequency in ['Monthly', 'Quarterly', 'Yearly', 'Weekly']
+        && isValidDateString(data.nextDueDate)
+        && isValidPaymentSource(data.paymentSource)
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDebt(data) {
+      return data.keys().hasAll(['ownerId', 'kind', 'personName', 'amount', 'currency', 'dueDate', 'status', 'note', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'kind', 'personName', 'amount', 'currency', 'dueDate', 'status', 'note', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.kind is string && data.kind in ['receivable', 'payable']
+        && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 80
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && isValidCurrency(data.currency)
+        && isValidOptionalDateString(data.dueDate)
+        && data.status is string && data.status in ['open', 'settled']
+        && data.note is string && data.note.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTracker(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'currentAmount', 'targetAmount', 'currency', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'currentAmount', 'targetAmount', 'currency', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
+        && data.currentAmount is number && data.currentAmount >= 0 && data.currentAmount <= 1000000000
+        && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 1000000000
+        && isValidCurrency(data.currency)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['ownerId', 'currency', 'monthlyIncome', 'savingsTarget', 'budgets', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'currency', 'monthlyIncome', 'savingsTarget', 'fxAedToInr', 'budgets', 'visibleFeatures', 'customExpenseCategories', 'customIncomeCategories', 'customAssetCategories', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidCurrency(data.currency)
+        && data.monthlyIncome is number && data.monthlyIncome >= 0 && data.monthlyIncome <= 100000000
+        && data.savingsTarget is number && data.savingsTarget >= 0 && data.savingsTarget <= 100000000
+        && (!('fxAedToInr' in data) || (data.fxAedToInr is number && data.fxAedToInr > 0 && data.fxAedToInr <= 1000))
+        && data.budgets is map && data.budgets.keys().size() <= 40
+        && (!('visibleFeatures' in data) || isValidVisibleFeatures(data.visibleFeatures))
+        && (!('customExpenseCategories' in data) || (data.customExpenseCategories is list && data.customExpenseCategories.size() <= 30))
+        && (!('customIncomeCategories' in data) || (data.customIncomeCategories is list && data.customIncomeCategories.size() <= 30))
+        && (!('customAssetCategories' in data) || (data.customAssetCategories is list && data.customAssetCategories.size() <= 30))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['ownerId', 'role', 'content', 'currency', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'role', 'content', 'currency', 'actionTransactionId', 'actionSummary', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.role is string && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && isValidCurrency(data.currency)
+        && (!('actionTransactionId' in data) || (data.actionTransactionId is string && data.actionTransactionId.size() <= 128))
+        && (!('actionSummary' in data) || (data.actionSummary is string && data.actionSummary.size() <= 200))
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == userId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastLoginAt == request.time
+        && request.resource.data.status == 'active'
+        && (request.resource.data.role == 'user' || (isAdmin() && request.resource.data.role == 'admin'));
+      allow update: if isValidUser(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt', 'role'])
+        && ((isOwner(userId) && areImmutableFieldsUnchanged(['status']) && request.resource.data.lastLoginAt == request.time) || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /banks/{bankId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidBank(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidBank(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /transactions/{transactionId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidTransaction(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidTransaction(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /incomes/{incomeId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidIncome(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidIncome(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /assets/{assetId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidAsset(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidAsset(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /cards/{cardId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidCard(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidCard(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /bills/{billId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidBill(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidBill(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /debts/{debtId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidDebt(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidDebt(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /trackers/{trackerId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidTracker(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidTracker(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /settings/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidSettings(request.resource.data)
+        && request.resource.data.ownerId == userId
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidSettings(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isOwner(userId);
+    }
+
+    match /messages/{messageId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidMessage(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
