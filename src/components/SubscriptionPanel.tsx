@@ -33,13 +33,13 @@ interface SubscriptionPanelProps {
 }
 
 const FREE_FEATURES = [
-  'Unlimited AED & INR expense & income tracking',
-  'Nora AI Assistant (chat logging & financial Q&A)',
+  'Unlimited multi-currency (AED, INR & world currencies) tracking',
+  'Nora AI Financial Advisor (spending control, net worth & goals)',
   'Multiple Bank Accounts & Multiple Credit Cards',
   'Accounts Payable & Receivable with deadline countdowns',
   'Recurring Bills & Subscriptions tracker',
   'Gold (grams & karats), Land & Hotel profit-share investments',
-  'Custom categories, CSV import & Admin/User role views',
+  'Custom categories, custom currencies & CSV import',
 ];
 
 const PRO_UPCOMING_FEATURES = [

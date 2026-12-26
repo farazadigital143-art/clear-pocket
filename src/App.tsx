@@ -157,6 +157,10 @@ export default function App() {
   }
 
   function handleChangeViewRoleMode(mode: 'admin' | 'user') {
+    if (mode === 'admin' && !isAdmin) {
+      setViewRoleMode('user');
+      return;
+    }
     setViewRoleMode(mode);
     if (mode === 'admin') {
       setActiveView('admin');
@@ -168,6 +172,13 @@ export default function App() {
       showToast('Switched to User View');
     }
   }
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setViewRoleMode('user');
+      setActiveView((prev) => (prev === 'admin' ? 'dashboard' : prev));
+    }
+  }, [isAdmin]);
 
   // Normalize 127.0.0.1 -> localhost on load
   useEffect(() => {
@@ -1958,35 +1969,25 @@ export default function App() {
                 Free
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('admin')}
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                activeView === 'admin'
-                  ? 'bg-[#EEF0FF] text-[#525CEB]'
-                  : 'text-slate-600 hover:bg-white hover:text-slate-900'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                {isAdmin ? (
-                  <ShieldCheck className="h-4 w-4 text-[#525CEB]" />
-                ) : (
-                  <UserCheck className="h-4 w-4 text-emerald-600" />
-                )}
-                <span>Admin &amp; Roles</span>
-              </span>
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-                  isAdmin
-                    ? 'bg-[#525CEB] text-white'
-                    : user
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-slate-200 text-slate-600'
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveView('admin')}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  activeView === 'admin'
+                    ? 'bg-[#EEF0FF] text-[#525CEB]'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
                 }`}
               >
-                {isAdmin ? 'Admin' : user ? 'User' : 'Guest'}
-              </span>
-            </button>
+                <span className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-4 w-4 text-[#525CEB]" />
+                  <span>Admin &amp; Roles</span>
+                </span>
+                <span className="rounded-full bg-[#525CEB] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                  Admin
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsCustomizeOpen(true)}
@@ -2011,8 +2012,13 @@ export default function App() {
             {user ? (
               <button
                 type="button"
-                onClick={() => signOutUser()}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-white hover:text-rose-600"
+                onClick={async () => {
+                  await signOutUser();
+                  setActiveView('dashboard');
+                  setViewRoleMode('user');
+                  showToast('Signed out');
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
               >
                 <LogOut className="h-4 w-4" />
                 <span>Sign Out</span>
@@ -2052,7 +2058,7 @@ export default function App() {
             <span>Ask Nora AI</span>
           </div>
           <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
-            Log spends, check bank &amp; card balances, deadlines &amp; AED+INR totals.
+            Log spends, check bank &amp; card balances, control leaks &amp; plan goals.
           </p>
         </button>
       </aside>
@@ -2066,36 +2072,43 @@ export default function App() {
                 <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
                   Hi, {currentProfile?.displayName?.split(' ')[0] || firstName}
                 </h1>
-                <div
-                  className="inline-flex rounded-xl border border-[#D8DDF8] bg-white p-0.5 shadow-2xs"
-                  role="group"
-                  aria-label="Switch between User View and Admin View"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleChangeViewRoleMode('user')}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                      viewRoleMode === 'user'
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-600 hover:bg-slate-50'
-                    }`}
+                {isAdmin ? (
+                  <div
+                    className="inline-flex rounded-xl border border-[#D8DDF8] bg-white p-0.5 shadow-2xs"
+                    role="group"
+                    aria-label="Switch between User View and Admin View"
                   >
+                    <button
+                      type="button"
+                      onClick={() => handleChangeViewRoleMode('user')}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                        viewRoleMode === 'user'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <UserCheck className="h-3 w-3" />
+                      User View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeViewRoleMode('admin')}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                        viewRoleMode === 'admin'
+                          ? 'bg-[#525CEB] text-white'
+                          : 'text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3 w-3" />
+                      Admin View
+                    </button>
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
                     <UserCheck className="h-3 w-3" />
-                    User View
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleChangeViewRoleMode('admin')}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                      viewRoleMode === 'admin'
-                        ? 'bg-[#525CEB] text-white'
-                        : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <ShieldCheck className="h-3 w-3" />
-                    Admin View
-                  </button>
-                </div>
+                    User Account
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setActiveView('subscription')}
@@ -2191,25 +2204,42 @@ export default function App() {
               </button>
 
               {authReady && user ? (
-                <button
-                  type="button"
-                  onClick={() => setActiveView('subscription')}
-                  title={`Signed in as ${currentProfile?.displayName || user.displayName || user.email} · Click for Account & Subscription`}
-                  className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-[#D8DDF8] bg-[#EEF0FF] text-xs font-extrabold text-[#525CEB]"
-                >
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || 'Account avatar'}
-                      className="h-full w-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    (currentProfile?.displayName || user.displayName || user.email || 'U')
-                      .charAt(0)
-                      .toUpperCase()
-                  )}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('subscription')}
+                    title={`Signed in as ${currentProfile?.displayName || user.displayName || user.email} · Click for Account & Subscription`}
+                    className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-[#D8DDF8] bg-[#EEF0FF] text-xs font-extrabold text-[#525CEB]"
+                  >
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'Account avatar'}
+                        className="h-full w-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      (currentProfile?.displayName || user.displayName || user.email || 'U')
+                        .charAt(0)
+                        .toUpperCase()
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await signOutUser();
+                      setActiveView('dashboard');
+                      setViewRoleMode('user');
+                      showToast('Signed out');
+                    }}
+                    title="Sign Out"
+                    aria-label="Sign Out"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs font-bold text-rose-600 shadow-2xs transition hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
               ) : (
                 <div className="flex items-center gap-1.5">
                   <button

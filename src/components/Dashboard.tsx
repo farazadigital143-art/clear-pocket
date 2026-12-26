@@ -1295,7 +1295,7 @@ export function Dashboard({
       )}
 
       {/* ==================== ADMIN & USER ACCOUNT ROLES (#4) ==================== */}
-      {activeView === 'admin' && (
+      {activeView === 'admin' && isAdmin && (
         <AdminPanel
           currentUserEmail={currentUserEmail}
           isAdmin={isAdmin}

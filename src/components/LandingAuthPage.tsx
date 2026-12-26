@@ -219,7 +219,7 @@ export function LandingAuthPage({
           <div className="flex items-center gap-2">
             <span className="hidden items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 sm:inline-flex">
               <Crown className="h-3.5 w-3.5" />
-              100% Free Plan · AED &amp; INR
+              100% Free Plan · Multi-Currency
             </span>
             <button
               type="button"
@@ -251,7 +251,7 @@ export function LandingAuthPage({
             <div className="space-y-3">
               <div className="inline-flex items-center gap-2 rounded-full border border-[#D8DDF8] bg-white px-3 py-1 text-xs font-bold text-[#525CEB] shadow-2xs">
                 <Sparkles className="h-3.5 w-3.5" />
-                Built for AED &amp; INR Personal Finance
+                AED, INR &amp; World Currencies · AI Financial Advisor
               </div>
               <h1 className="text-3xl font-black tracking-tight text-slate-900 sm:text-4xl lg:leading-[1.15]">
                 See your true balance, cards, deadlines &amp; investments{' '}

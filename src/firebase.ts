@@ -103,7 +103,7 @@ function formatAuthError(code: string, fallback: string): string {
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/operation-not-allowed':
-      return 'Email & Password sign-in is not yet enabled in Firebase Authentication providers. Please enable Email/Password in Firebase Console, or click "Continue with Google" below right now.';
+      return 'Email & Password sign-in is not enabled yet in this workspace. Please click "Continue with Google (Instant Access)" above to sign in right now, or ask the admin to enable Email/Password in Firebase Authentication.';
     default:
       return fallback;
   }
