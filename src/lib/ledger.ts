@@ -1449,9 +1449,13 @@ export function computeLedgerSummary(
     return s + amt;
   }, 0);
 
+  const activeExpenseCats =
+    settings.customExpenseCategories && settings.customExpenseCategories.length > 0
+      ? settings.customExpenseCategories
+      : DEFAULT_EXPENSE_CATEGORIES;
+
   const categorySet = new Set<string>([
-    ...DEFAULT_EXPENSE_CATEGORIES,
-    ...(settings.customExpenseCategories || []),
+    ...activeExpenseCats,
     ...scopedTx.map((t) => t.category),
   ]);
 

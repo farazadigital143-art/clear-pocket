@@ -286,6 +286,9 @@ interface DashboardProps {
   onImportCsvText: (csvText: string) => Promise<void>;
   onSendNoraMessage: (text: string) => Promise<void>;
   onAskNoraSavingsPlan: () => Promise<void>;
+  hasSampleData?: boolean;
+  onClearSampleData?: () => Promise<void>;
+  onResetWorkspaceData?: () => Promise<void>;
 }
 
 const CHART_PALETTE = [
@@ -375,6 +378,9 @@ export function Dashboard({
   onDeleteTracker,
   onToggleFeature,
   onSendNoraMessage,
+  hasSampleData,
+  onClearSampleData,
+  onResetWorkspaceData,
 }: DashboardProps) {
   const [overviewTab, setOverviewTab] = useState<OverviewTab>('activity');
   const [noraCommand, setNoraCommand] = useState('');
@@ -527,7 +533,7 @@ export function Dashboard({
     );
 
   // Charts data
-  const chartCategories = summary.categories.slice(0, 8);
+  const chartCategories = summary.categories.slice(0, 12);
   const maxCategorySpend = Math.max(
     100,
     ...chartCategories.map((c) => Math.max(c.spent, c.limit))
@@ -1111,10 +1117,13 @@ export function Dashboard({
         currentProfile={currentProfile}
         currentUserEmail={currentUserEmail}
         isAdmin={isAdmin}
+        hasSampleData={hasSampleData}
         onOpenAuth={onOpenAuth}
         onSignOut={onSignOut}
         onUpdateProfileDetails={onUpdateProfileDetails}
         onSendPasswordReset={onSendPasswordReset}
+        onClearSampleData={onClearSampleData}
+        onResetWorkspaceData={onResetWorkspaceData}
       />
     );
   }

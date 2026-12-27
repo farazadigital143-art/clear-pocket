@@ -9,8 +9,10 @@ import {
   LogOut,
   Mail,
   Phone,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   User as UserIcon,
   UserPlus,
 } from 'lucide-react';
@@ -21,6 +23,7 @@ interface SubscriptionPanelProps {
   currentProfile: UserProfileRecord | null;
   currentUserEmail: string | null;
   isAdmin: boolean;
+  hasSampleData?: boolean;
   onOpenAuth: (tab: 'signin' | 'signup' | 'forgot') => void;
   onSignOut: () => Promise<void>;
   onUpdateProfileDetails: (updates: {
@@ -30,6 +33,8 @@ interface SubscriptionPanelProps {
     proWaitlist: boolean;
   }) => Promise<void>;
   onSendPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
+  onClearSampleData?: () => Promise<void>;
+  onResetWorkspaceData?: () => Promise<void>;
 }
 
 const FREE_FEATURES = [
@@ -62,10 +67,13 @@ export function SubscriptionPanel({
   currentProfile,
   currentUserEmail,
   isAdmin,
+  hasSampleData = false,
   onOpenAuth,
   onSignOut,
   onUpdateProfileDetails,
   onSendPasswordReset,
+  onClearSampleData,
+  onResetWorkspaceData,
 }: SubscriptionPanelProps) {
   const [displayName, setDisplayName] = useState(currentProfile?.displayName || '');
   const [phone, setPhone] = useState(currentProfile?.phone || '');
@@ -76,6 +84,8 @@ export function SubscriptionPanel({
   const [saving, setSaving] = useState(false);
   const [resetFeedback, setResetFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [clearingData, setClearingData] = useState(false);
 
   useEffect(() => {
     if (currentProfile) {
@@ -550,6 +560,99 @@ export function SubscriptionPanel({
           </div>
         </div>
       </section>
+
+      {/* Workspace Data Cleanup & App Version */}
+      {currentUserEmail && (
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_10px_28px_-22px_rgba(15,23,42,0.18)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Workspace Data &amp; App Version</h3>
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                  Clear Pocket v2.2
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Remove previously loaded sample data or clear all records in your private account to start fresh.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh App
+              </button>
+
+              {hasSampleData && onClearSampleData && (
+                <button
+                  type="button"
+                  disabled={clearingData}
+                  onClick={async () => {
+                    try {
+                      setClearingData(true);
+                      await onClearSampleData();
+                    } finally {
+                      setClearingData(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {clearingData ? 'Removing...' : 'Remove Sample Data'}
+                </button>
+              )}
+
+              {onResetWorkspaceData && !confirmResetAll && (
+                <button
+                  type="button"
+                  disabled={clearingData}
+                  onClick={() => setConfirmResetAll(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Clear All My Data
+                </button>
+              )}
+            </div>
+          </div>
+
+          {confirmResetAll && onResetWorkspaceData && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs text-rose-900">
+              <span>
+                This permanently deletes all transactions, banks, cards, bills, debts, investments, and goals in your account. Continue?
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetAll(false)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingData}
+                  onClick={async () => {
+                    try {
+                      setClearingData(true);
+                      await onResetWorkspaceData();
+                      setConfirmResetAll(false);
+                    } finally {
+                      setClearingData(false);
+                    }
+                  }}
+                  className="rounded-lg bg-rose-600 px-3 py-1 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {clearingData ? 'Clearing...' : 'Yes, Clear Everything'}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

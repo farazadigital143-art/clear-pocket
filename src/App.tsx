@@ -37,6 +37,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Target,
+  Trash2,
   Upload,
   UserCheck,
 } from 'lucide-react';
@@ -1826,6 +1827,152 @@ export default function App() {
     }
   }
 
+  const [isClearingSample, setIsClearingSample] = useState(false);
+
+  const sampleSeedSets = useMemo(
+    () => ({
+      cards: new Set([
+        'Emirates NBD Titanium',
+        'FAB Cashback Visa',
+        'HDFC Regalia Gold',
+        'ICICI Amazon Pay',
+      ]),
+      banks: new Set([
+        'Emirates NBD Salary',
+        'ADCB Everyday Savings',
+        'HDFC Imperia Salary',
+        'ICICI NRE / Savings',
+      ]),
+      bills: new Set([
+        'du Home Fiber & Mobile',
+        'Auto Loan EMI',
+        'Netflix + Spotify',
+        'JioFiber & Postpaid',
+        'Car Loan EMI',
+        'Netflix + YouTube Premium',
+      ]),
+      debts: new Set([
+        'Tariq (Shared Trip)',
+        'Building Maintenance Deposit',
+        'Rohan (Consulting Split)',
+        'Interior Contractor',
+      ]),
+      incomes: new Set([
+        'Primary Salary (UAE)',
+        'Marina Studio Rental',
+        'ETF Dividends',
+        'India Consulting Retainer',
+        '2BHK Rental (Kochi)',
+      ]),
+      assets: new Set([
+        '24K Gold Bullion',
+        'Fine Silver Coins',
+        'Boutique Highway Hotel (40% Share)',
+        '22K Gold Sovereign Coins',
+      ]),
+    }),
+    []
+  );
+
+  const hasSampleData = useMemo(
+    () =>
+      activeTransactions.some((t) => t.source === 'sample') ||
+      activeCards.some((c) => sampleSeedSets.cards.has(c.name)) ||
+      activeBanks.some((b) => sampleSeedSets.banks.has(b.bankName)) ||
+      activeBills.some((b) => sampleSeedSets.bills.has(b.name)) ||
+      activeDebts.some((d) => sampleSeedSets.debts.has(d.personName)) ||
+      activeIncomes.some((i) => sampleSeedSets.incomes.has(i.name)) ||
+      activeAssets.some((a) => sampleSeedSets.assets.has(a.name)),
+    [
+      activeTransactions,
+      activeCards,
+      activeBanks,
+      activeBills,
+      activeDebts,
+      activeIncomes,
+      activeAssets,
+      sampleSeedSets,
+    ]
+  );
+
+  async function commitBatchDeletes(refs: ReturnType<typeof doc>[]) {
+    for (let i = 0; i < refs.length; i += 350) {
+      const chunk = refs.slice(i, i + 350);
+      const batch = writeBatch(db);
+      for (const r of chunk) {
+        batch.delete(r);
+      }
+      await batch.commit();
+    }
+  }
+
+  async function handleClearSampleData() {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      setIsClearingSample(true);
+      const refs: ReturnType<typeof doc>[] = [];
+      for (const t of activeTransactions) {
+        if (t.source === 'sample') refs.push(doc(db, 'transactions', t.id));
+      }
+      for (const c of activeCards) {
+        if (sampleSeedSets.cards.has(c.name)) refs.push(doc(db, 'cards', c.id));
+      }
+      for (const b of activeBanks) {
+        if (sampleSeedSets.banks.has(b.bankName)) refs.push(doc(db, 'banks', b.id));
+      }
+      for (const b of activeBills) {
+        if (sampleSeedSets.bills.has(b.name)) refs.push(doc(db, 'bills', b.id));
+      }
+      for (const d of activeDebts) {
+        if (sampleSeedSets.debts.has(d.personName)) refs.push(doc(db, 'debts', d.id));
+      }
+      for (const i of activeIncomes) {
+        if (sampleSeedSets.incomes.has(i.name)) refs.push(doc(db, 'incomes', i.id));
+      }
+      for (const a of activeAssets) {
+        if (sampleSeedSets.assets.has(a.name)) refs.push(doc(db, 'assets', a.id));
+      }
+      if (refs.length > 0) {
+        await commitBatchDeletes(refs);
+        showToast(`Removed ${refs.length} sample records from your workspace`);
+      } else {
+        showToast('No sample records found');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'transactions');
+    } finally {
+      setIsClearingSample(false);
+    }
+  }
+
+  async function handleResetWorkspaceData() {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      setIsClearingSample(true);
+      const refs: ReturnType<typeof doc>[] = [
+        ...activeTransactions.map((t) => doc(db, 'transactions', t.id)),
+        ...activeIncomes.map((i) => doc(db, 'incomes', i.id)),
+        ...activeAssets.map((a) => doc(db, 'assets', a.id)),
+        ...activeCards.map((c) => doc(db, 'cards', c.id)),
+        ...activeBanks.map((b) => doc(db, 'banks', b.id)),
+        ...activeBills.map((b) => doc(db, 'bills', b.id)),
+        ...activeDebts.map((d) => doc(db, 'debts', d.id)),
+        ...activeTrackers.map((t) => doc(db, 'trackers', t.id)),
+        ...cloudMessages.map((m) => doc(db, 'messages', m.id)),
+      ];
+      if (refs.length > 0) {
+        await commitBatchDeletes(refs);
+      }
+      showToast('All workspace records cleared. Your account is now clean.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'transactions');
+    } finally {
+      setIsClearingSample(false);
+    }
+  }
+
   async function handleUpdateSavingsTarget(target: number) {
     const next = { ...effectiveSettings, savingsTarget: target };
     setSettings(next);
@@ -2331,6 +2478,11 @@ export default function App() {
             <LogOut className="h-4 w-4 shrink-0" />
             {!isRailCollapsed && <span>Sign Out</span>}
           </button>
+          {!isRailCollapsed && (
+            <p className="px-2.5 pt-1 text-[10px] font-medium text-slate-400">
+              Clear Pocket · v2.2
+            </p>
+          )}
         </div>
       </aside>
 
@@ -2533,6 +2685,31 @@ export default function App() {
           </div>
         )}
 
+        {/* Previously Loaded Sample Data Cleanup Banner */}
+        {user && hasSampleData && (
+          <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950">
+              <div>
+                <p className="font-bold text-amber-950">
+                  Previously loaded sample data detected in your account
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  Click Remove Sample Data to delete all sample banks, cards, transactions, bills, debts, incomes &amp; assets in one click.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isClearingSample}
+                onClick={() => void handleClearSampleData()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition hover:bg-amber-700 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {isClearingSample ? 'Removing...' : 'Remove Sample Data'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* First-Time Empty Workspace Quick-Start Banner (clean, no sample data) */}
         {user && activeTransactions.length === 0 && activeIncomes.length === 0 && (
           <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6">
@@ -2670,6 +2847,9 @@ export default function App() {
                 await handleSendNoraMessage(prompt);
               }}
               onAskNoraSavingsPlan={handleAskNoraSavingsPlan}
+              hasSampleData={hasSampleData}
+              onClearSampleData={handleClearSampleData}
+              onResetWorkspaceData={handleResetWorkspaceData}
             />
           )}
         </main>
