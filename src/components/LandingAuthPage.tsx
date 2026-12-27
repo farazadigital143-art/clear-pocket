@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
+  FileText,
   Globe2,
   Lock,
   Play,
@@ -18,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import type { Currency } from '../lib/ledger';
 import { AuthModal, type AuthModalTab } from './AuthModal';
@@ -244,11 +246,21 @@ export function LandingAuthPage({
   );
   const [activePromptIdx, setActivePromptIdx] = useState(0);
   const [livePreviewExpanded, setLivePreviewExpanded] = useState(false);
+  const [videoPreviewOpen, setVideoPreviewOpen] = useState(false);
   const [previewMasked, setPreviewMasked] = useState(false);
   const previewRef = useRef<HTMLDivElement | null>(null);
 
   const preview = PREVIEW_DATA[previewCurrency];
   const maskValue = (val: string) => (previewMasked ? '••••••' : val);
+
+  useEffect(() => {
+    if (!videoPreviewOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setVideoPreviewOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [videoPreviewOpen]);
 
   function openAuth(tab: AuthModalTab) {
     setAuthTab(tab);
@@ -256,8 +268,8 @@ export function LandingAuthPage({
   }
 
   function handleExplorePreview() {
-    setLivePreviewExpanded((prev) => !prev);
-    previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setLivePreviewExpanded(true);
+    setVideoPreviewOpen(true);
   }
 
   return (
@@ -711,6 +723,80 @@ export function LandingAuthPage({
           </div>
         </div>
       </footer>
+
+      {/* ==================== LIVE VIDEO PREVIEW MODAL ==================== */}
+      {videoPreviewOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Clear Pocket Live Video Preview"
+          onClick={() => setVideoPreviewOpen(false)}
+        >
+          <div
+            className="w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-700/70 bg-slate-950 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 text-white sm:px-5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-extrabold">
+                  CP
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold leading-tight">
+                    Clear Pocket — Live Video Walkthrough
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    16:9 Full HD · Multi-Currency Ledger, Deadlines, Statements &amp; Nora AI
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href="/onboarding/Clear_Pocket_Complete_User_Manual.pdf"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+                >
+                  <FileText className="h-3.5 w-3.5 text-indigo-400" />
+                  <span>User Manual (PDF)</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoPreviewOpen(false);
+                    openAuth('signup');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+                >
+                  <span>Start Free</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVideoPreviewOpen(false)}
+                  aria-label="Close video preview"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="aspect-video w-full bg-black">
+              <video
+                src="/onboarding/Clear_Pocket_User_Tutorial.mp4"
+                controls
+                autoPlay
+                playsInline
+                className="h-full w-full object-contain"
+              >
+                Your browser does not support HTML5 video.
+              </video>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ==================== UNIFIED SINGLE-WINDOW AUTH MODAL ==================== */}
       <AuthModal
