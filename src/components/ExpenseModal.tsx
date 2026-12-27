@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Building, CreditCard, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Building, CreditCard, Lock, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   BANK_ACCOUNT_TYPES,
   PAYMENT_SOURCES,
@@ -68,6 +68,8 @@ export function ExpenseModal({
   const [merchant, setMerchant] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string>(categories[0] || 'Groceries');
+  const [categoryQuery, setCategoryQuery] = useState('');
+  const [catDropdownOpen, setCatDropdownOpen] = useState(false);
   const [showNewCat, setShowNewCat] = useState(false);
   const [newCatDraft, setNewCatDraft] = useState('');
   const [showManageCats, setShowManageCats] = useState(false);
@@ -341,17 +343,83 @@ export function ExpenseModal({
                 </button>
               </div>
             </div>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-600"
-            >
-              {selectableCategories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            {/* Searchable Category Combobox (type to filter or create new) (#7) */}
+            <div className="relative">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={catDropdownOpen ? categoryQuery : category}
+                  onFocus={() => {
+                    setCategoryQuery('');
+                    setCatDropdownOpen(true);
+                  }}
+                  onChange={(e) => {
+                    setCategoryQuery(e.target.value);
+                    setCatDropdownOpen(true);
+                  }}
+                  onBlur={() => {
+                    window.setTimeout(() => setCatDropdownOpen(false), 160);
+                  }}
+                  placeholder="Type to search or pick a category..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-16 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/15"
+                />
+                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                  {category}
+                </span>
+              </div>
+
+              {catDropdownOpen && (
+                <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                  {selectableCategories
+                    .filter((c) =>
+                      !categoryQuery.trim()
+                        ? true
+                        : c.toLowerCase().includes(categoryQuery.trim().toLowerCase())
+                    )
+                    .map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setCategory(c);
+                          setCategoryQuery('');
+                          setCatDropdownOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                          category === c
+                            ? 'bg-indigo-50 font-bold text-indigo-700'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>{c}</span>
+                        {category === c && <span className="text-[10px] text-indigo-600">Selected</span>}
+                      </button>
+                    ))}
+                  {categoryQuery.trim() &&
+                    !selectableCategories.some(
+                      (c) => c.toLowerCase() === categoryQuery.trim().toLowerCase()
+                    ) && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const created = categoryQuery.trim().slice(0, 40);
+                          void onAddCategory(created);
+                          setCategory(created);
+                          setCategoryQuery('');
+                          setCatDropdownOpen(false);
+                        }}
+                        className="mt-1 flex w-full items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-left text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Create &amp; select &ldquo;{categoryQuery.trim().slice(0, 40)}&rdquo;
+                      </button>
+                    )}
+                </div>
+              )}
+            </div>
 
             {showNewCat && (
               <div className="mt-2 flex gap-2">
@@ -512,12 +580,16 @@ export function ExpenseModal({
 
                 {showQuickBank && (
                   <div className="mt-2 space-y-2 border-t border-emerald-200/60 pt-2">
+                    <p className="flex items-center gap-1 text-[10px] font-semibold text-emerald-900">
+                      <Lock className="h-3 w-3" />
+                      Nickname &amp; balance only — never enter bank account numbers.
+                    </p>
                     <input
                       type="text"
                       value={quickBankName}
                       onChange={(e) => setQuickBankName(e.target.value)}
                       maxLength={80}
-                      placeholder="Bank name (e.g., ENBD Salary, HDFC Bank)"
+                      placeholder="Bank nickname (e.g., ENBD Salary, HDFC Bank)"
                       className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                     />
                     <div className="grid grid-cols-2 gap-2">

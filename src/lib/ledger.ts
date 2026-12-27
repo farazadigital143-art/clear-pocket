@@ -259,6 +259,24 @@ export const DEFAULT_ASSET_SUBCATEGORIES: Record<string, string[]> = {
   Other: ['Private Equity', 'Business Stake', 'Collectible'],
 };
 
+export const DEFAULT_INCOME_SUBCATEGORIES: Record<string, string[]> = {
+  Salary: ['Primary Salary', 'Bonus', 'Commission', 'Allowance'],
+  'Rental Income': ['Apartment Rental', 'Villa Rental', 'Commercial Shop', 'Parking'],
+  Investment: ['Hotel Dividend', 'Stock Dividend', 'ETF / Mutual Fund', 'Fixed Deposit Interest'],
+  'Business Profit': ['Business A', 'Business B', 'Consulting', 'Partnership Share'],
+  Freelance: ['Client Retainer', 'Project Milestone', 'Advisory'],
+  Dividends: ['Hotel A Dividend', 'Hotel B Dividend', 'Equity Dividend', 'REIT Payout'],
+  Interest: ['Bank Interest', 'Fixed Deposit', 'Bond Coupon'],
+  Other: ['Gift', 'Refund', 'Royalty'],
+};
+
+export function getCurrentYearMonth(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
 export function getDaysUntilDueDay(dueDay: number): {
   daysDiff: number;
   label: string;
@@ -282,11 +300,15 @@ export interface IncomeSourceRecord {
   ownerId: string;
   name: string;
   incomeType: string;
+  subCategory?: string;
   amount: number;
   currency: Currency;
   depositAccountType?: PaymentSource;
   depositAccountId?: string;
   depositAccountName?: string;
+  expectedDay?: number;
+  reminderEnabled?: boolean;
+  lastReceivedMonth?: string;
   createdAtMs?: number;
 }
 
@@ -305,6 +327,9 @@ export interface AssetHoldingRecord {
   monthlyRevenue?: number;
   monthlyExpense?: number;
   shareRatio?: number;
+  dividendDueDate?: string;
+  dividendBooked?: boolean;
+  profitBooked?: boolean;
   currency: Currency;
   note: string;
   createdAtMs?: number;
@@ -313,13 +338,16 @@ export interface AssetHoldingRecord {
 export const ADMIN_EMAIL = 'farazadigital143@gmail.com';
 
 export type UserRole = 'admin' | 'user';
-export type BankAccountType = 'Current' | 'Savings' | 'Salary' | 'Business' | 'Debit Card';
-export const BANK_ACCOUNT_TYPES: BankAccountType[] = [
+export type BankAccountType = string;
+export const BANK_ACCOUNT_TYPES: string[] = [
   'Salary',
   'Current',
   'Savings',
   'Debit Card',
+  'Credit Card',
   'Business',
+  'Fixed Deposit',
+  'Wallet',
 ];
 
 export type SubscriptionPlan = 'free' | 'pro';
@@ -423,8 +451,11 @@ export interface UserSettings {
   visibleFeatures: VisibleFeaturesMap;
   customExpenseCategories: string[];
   customIncomeCategories: string[];
+  customIncomeSubCategories?: string[];
   customAssetCategories: string[];
   customAssetSubCategories?: string[];
+  customBankAccountTypes?: string[];
+  customBillTypes?: string[];
   customCurrencies?: string[];
   currencyRates?: Record<string, number>;
 }

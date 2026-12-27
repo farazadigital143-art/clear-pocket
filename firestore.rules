@@ -102,12 +102,16 @@ service cloud.firestore {
         && data.lastLoginAt is timestamp;
     }
 
+    function isValidOptionalYearMonth(val) {
+      return val is string && (val.size() == 0 || (val.size() == 7 && val.matches('^[0-9]{4}-[0-9]{2}$')));
+    }
+
     function isValidBank(data) {
       return data.keys().hasAll(['ownerId', 'bankName', 'accountType', 'openingBalance', 'currency', 'createdAt'])
         && data.keys().hasOnly(['ownerId', 'bankName', 'accountType', 'openingBalance', 'currency', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 80
-        && data.accountType is string && data.accountType in ['Current', 'Savings', 'Salary', 'Business', 'Debit Card']
+        && data.accountType is string && data.accountType.size() >= 1 && data.accountType.size() <= 40
         && data.openingBalance is number && data.openingBalance >= 0 && data.openingBalance <= 1000000000
         && isValidCurrency(data.currency)
         && data.createdAt is timestamp;
@@ -132,21 +136,25 @@ service cloud.firestore {
 
     function isValidIncome(data) {
       return data.keys().hasAll(['ownerId', 'name', 'incomeType', 'amount', 'currency', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'name', 'incomeType', 'amount', 'currency', 'depositAccountType', 'depositAccountId', 'depositAccountName', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'incomeType', 'subCategory', 'amount', 'currency', 'depositAccountType', 'depositAccountId', 'depositAccountName', 'expectedDay', 'reminderEnabled', 'lastReceivedMonth', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.incomeType is string && data.incomeType.size() >= 1 && data.incomeType.size() <= 40
+        && (!('subCategory' in data) || (data.subCategory is string && data.subCategory.size() <= 40))
         && data.amount is number && data.amount > 0 && data.amount <= 100000000
         && isValidCurrency(data.currency)
         && (!('depositAccountType' in data) || isValidPaymentSource(data.depositAccountType))
         && (!('depositAccountId' in data) || (data.depositAccountId is string && data.depositAccountId.size() <= 128))
         && (!('depositAccountName' in data) || (data.depositAccountName is string && data.depositAccountName.size() <= 80))
+        && (!('expectedDay' in data) || (data.expectedDay is int && data.expectedDay >= 1 && data.expectedDay <= 31))
+        && (!('reminderEnabled' in data) || data.reminderEnabled is bool)
+        && (!('lastReceivedMonth' in data) || isValidOptionalYearMonth(data.lastReceivedMonth))
         && data.createdAt is timestamp;
     }
 
     function isValidAsset(data) {
       return data.keys().hasAll(['ownerId', 'name', 'assetType', 'quantity', 'value', 'currency', 'note', 'createdAt'])
-        && data.keys().hasOnly(['ownerId', 'name', 'assetType', 'subCategory', 'quantity', 'weightGrams', 'karat', 'value', 'purchasePrice', 'purchaseDate', 'monthlyRevenue', 'monthlyExpense', 'shareRatio', 'currency', 'note', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'assetType', 'subCategory', 'quantity', 'weightGrams', 'karat', 'value', 'purchasePrice', 'purchaseDate', 'monthlyRevenue', 'monthlyExpense', 'shareRatio', 'dividendDueDate', 'dividendBooked', 'profitBooked', 'currency', 'note', 'createdAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.assetType is string && data.assetType.size() >= 1 && data.assetType.size() <= 40
@@ -160,6 +168,9 @@ service cloud.firestore {
         && (!('monthlyRevenue' in data) || (data.monthlyRevenue is number && data.monthlyRevenue >= 0 && data.monthlyRevenue <= 1000000000))
         && (!('monthlyExpense' in data) || (data.monthlyExpense is number && data.monthlyExpense >= 0 && data.monthlyExpense <= 1000000000))
         && (!('shareRatio' in data) || (data.shareRatio is number && data.shareRatio >= 0 && data.shareRatio <= 100))
+        && (!('dividendDueDate' in data) || isValidOptionalDateString(data.dividendDueDate))
+        && (!('dividendBooked' in data) || data.dividendBooked is bool)
+        && (!('profitBooked' in data) || data.profitBooked is bool)
         && isValidCurrency(data.currency)
         && data.note is string && data.note.size() <= 200
         && data.createdAt is timestamp;
@@ -224,7 +235,7 @@ service cloud.firestore {
 
     function isValidSettings(data) {
       return data.keys().hasAll(['ownerId', 'currency', 'monthlyIncome', 'savingsTarget', 'budgets', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'currency', 'customCurrencies', 'currencyRates', 'monthlyIncome', 'savingsTarget', 'fxAedToInr', 'budgets', 'visibleFeatures', 'customExpenseCategories', 'customIncomeCategories', 'customAssetCategories', 'customAssetSubCategories', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'currency', 'customCurrencies', 'currencyRates', 'monthlyIncome', 'savingsTarget', 'fxAedToInr', 'budgets', 'visibleFeatures', 'customExpenseCategories', 'customIncomeCategories', 'customIncomeSubCategories', 'customAssetCategories', 'customAssetSubCategories', 'customBankAccountTypes', 'customBillTypes', 'updatedAt'])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && isValidCurrency(data.currency)
         && (!('customCurrencies' in data) || (data.customCurrencies is list && data.customCurrencies.size() <= 12))
@@ -236,8 +247,11 @@ service cloud.firestore {
         && (!('visibleFeatures' in data) || isValidVisibleFeatures(data.visibleFeatures))
         && (!('customExpenseCategories' in data) || (data.customExpenseCategories is list && data.customExpenseCategories.size() <= 30))
         && (!('customIncomeCategories' in data) || (data.customIncomeCategories is list && data.customIncomeCategories.size() <= 30))
+        && (!('customIncomeSubCategories' in data) || (data.customIncomeSubCategories is list && data.customIncomeSubCategories.size() <= 40))
         && (!('customAssetCategories' in data) || (data.customAssetCategories is list && data.customAssetCategories.size() <= 30))
         && (!('customAssetSubCategories' in data) || (data.customAssetSubCategories is list && data.customAssetSubCategories.size() <= 40))
+        && (!('customBankAccountTypes' in data) || (data.customBankAccountTypes is list && data.customBankAccountTypes.size() <= 30))
+        && (!('customBillTypes' in data) || (data.customBillTypes is list && data.customBillTypes.size() <= 30))
         && data.updatedAt is timestamp;
     }
 

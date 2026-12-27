@@ -44,24 +44,28 @@
     },
     "IncomeSource": {
       "title": "IncomeSource",
-      "description": "Editable monthly income stream with custom categories and destination account (Bank, Debit Card, Savings, Cash).",
+      "description": "Editable monthly income stream with custom categories, subcategories, payout/dividend due day reminders, and destination account.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "maxLength": 80 },
         "incomeType": { "type": "string", "maxLength": 40 },
+        "subCategory": { "type": "string", "maxLength": 40 },
         "amount": { "type": "number" },
         "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
         "depositAccountType": { "type": "string", "pattern": "^(Bank|Cash|Credit Card|Savings|Loan)$" },
         "depositAccountId": { "type": "string", "maxLength": 128 },
         "depositAccountName": { "type": "string", "maxLength": 80 },
+        "expectedDay": { "type": "number" },
+        "reminderEnabled": { "type": "boolean" },
+        "lastReceivedMonth": { "type": "string", "maxLength": 7 },
         "createdAt": { "type": "string" }
       },
       "required": ["ownerId", "name", "incomeType", "amount", "currency", "createdAt"]
     },
     "AssetHolding": {
       "title": "AssetHolding",
-      "description": "Investment holding supporting subcategories (22K/24K Gold, Hotel, Villa), grams/karats top-ups, purchase price/date, and business/hotel profit share.",
+      "description": "Investment holding supporting subcategories, purchase date/amount, share ratio, dividend due date, and dividend/profit booking status.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -77,6 +81,9 @@
         "monthlyRevenue": { "type": "number" },
         "monthlyExpense": { "type": "number" },
         "shareRatio": { "type": "number" },
+        "dividendDueDate": { "type": "string", "maxLength": 10 },
+        "dividendBooked": { "type": "boolean" },
+        "profitBooked": { "type": "boolean" },
         "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
         "note": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string" }
@@ -85,7 +92,7 @@
     },
     "CreditCard": {
       "title": "CreditCard",
-      "description": "User-owned credit card tracking credit limit, opening balance, monthly spend, and statement due day.",
+      "description": "User-owned credit card (nickname only, no card numbers) tracking credit limit, opening balance, monthly spend, and statement due day.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -100,12 +107,12 @@
     },
     "BankAccount": {
       "title": "BankAccount",
-      "description": "User-owned bank, savings, or debit card account tracking opening balance and linked cashflows.",
+      "description": "User-owned bank/card/wallet account (nickname & balance only, no account numbers) with custom account types.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
         "bankName": { "type": "string", "maxLength": 80 },
-        "accountType": { "type": "string", "pattern": "^(Current|Savings|Salary|Business|Debit Card)$" },
+        "accountType": { "type": "string", "maxLength": 40 },
         "openingBalance": { "type": "number" },
         "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
         "createdAt": { "type": "string" }
@@ -168,7 +175,7 @@
     },
     "UserSettings": {
       "title": "UserSettings",
-      "description": "Per-user preferences, custom currencies & FX rates, custom categories & subcategories, budgets, and visible feature toggles.",
+      "description": "Per-user preferences, custom currencies & FX rates, custom categories, subcategories, bank types, bill types, budgets, and feature toggles.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "maxLength": 128 },
@@ -182,8 +189,11 @@
         "visibleFeatures": { "type": "object" },
         "customExpenseCategories": { "type": "array" },
         "customIncomeCategories": { "type": "array" },
+        "customIncomeSubCategories": { "type": "array" },
         "customAssetCategories": { "type": "array" },
         "customAssetSubCategories": { "type": "array" },
+        "customBankAccountTypes": { "type": "array" },
+        "customBillTypes": { "type": "array" },
         "updatedAt": { "type": "string" }
       },
       "required": ["ownerId", "currency", "monthlyIncome", "savingsTarget", "budgets", "updatedAt"]

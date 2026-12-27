@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import {
   Building2,
+  CalendarClock,
+  CheckCircle2,
   Coins,
   EyeOff,
   Landmark,
@@ -14,6 +16,7 @@ import {
   GOLD_KARATS,
   computeAssetMonthlyProfitShare,
   formatCurrency,
+  getDeadlineInfo,
   getTodayIso,
   type AssetHoldingRecord,
   type Currency,
@@ -47,6 +50,9 @@ interface InvestmentSectionProps {
     monthlyRevenue: number;
     monthlyExpense: number;
     shareRatio: number;
+    dividendDueDate?: string;
+    dividendBooked?: boolean;
+    profitBooked?: boolean;
     currency: Currency;
     note: string;
   }) => Promise<void>;
@@ -99,6 +105,9 @@ export function InvestmentSection({
   const [monthlyRevenue, setMonthlyRevenue] = useState('');
   const [monthlyExpense, setMonthlyExpense] = useState('');
   const [shareRatio, setShareRatio] = useState('100');
+  const [dividendDueDate, setDividendDueDate] = useState('');
+  const [dividendBooked, setDividendBooked] = useState(false);
+  const [profitBooked, setProfitBooked] = useState(false);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -147,6 +156,9 @@ export function InvestmentSection({
     setMonthlyRevenue('');
     setMonthlyExpense('');
     setShareRatio('100');
+    setDividendDueDate('');
+    setDividendBooked(false);
+    setProfitBooked(false);
     setNote('');
   }
 
@@ -165,6 +177,9 @@ export function InvestmentSection({
     setMonthlyRevenue(asset.monthlyRevenue ? String(asset.monthlyRevenue) : '');
     setMonthlyExpense(asset.monthlyExpense ? String(asset.monthlyExpense) : '');
     setShareRatio(String(asset.shareRatio ?? 100));
+    setDividendDueDate(asset.dividendDueDate || '');
+    setDividendBooked(Boolean(asset.dividendBooked));
+    setProfitBooked(Boolean(asset.profitBooked));
     setNote(asset.note || '');
     setShowForm(true);
   }
@@ -250,6 +265,9 @@ export function InvestmentSection({
         monthlyRevenue: Math.round(rev * 100) / 100,
         monthlyExpense: Math.round(exp * 100) / 100,
         shareRatio: ratio,
+        dividendDueDate: /^\d{4}-\d{2}-\d{2}$/.test(dividendDueDate) ? dividendDueDate : '',
+        dividendBooked,
+        profitBooked,
         currency: assetCurrency,
         note: note.trim().slice(0, 200),
       };
@@ -740,6 +758,43 @@ export function InvestmentSection({
                   </span>
                 </p>
               )}
+
+              {/* Dividend Payout Date + Booked Status (#9) */}
+              <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-emerald-200/70 pt-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Next Dividend / Payout Date
+                  </label>
+                  <input
+                    type="date"
+                    value={dividendDueDate}
+                    onChange={(e) => setDividendDueDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={dividendBooked}
+                      onChange={(e) => setDividendBooked(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-indigo-600"
+                    />
+                    Dividend Booked
+                  </label>
+                </div>
+                <div className="flex items-end">
+                  <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={profitBooked}
+                      onChange={(e) => setProfitBooked(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-emerald-600"
+                    />
+                    Profit Booked
+                  </label>
+                </div>
+              </div>
             </div>
           )}
 
@@ -781,6 +836,7 @@ export function InvestmentSection({
               asset.purchasePrice && asset.purchasePrice > 0
                 ? asset.value - asset.purchasePrice
                 : null;
+            const divInfo = asset.dividendDueDate ? getDeadlineInfo(asset.dividendDueDate) : null;
 
             return (
               <div
@@ -847,20 +903,25 @@ export function InvestmentSection({
                     </div>
                   )}
 
-                  {!isMetal && asset.quantity && (
-                    <p className="mt-0.5 text-xs font-medium text-slate-500">{asset.quantity}</p>
+                  {!isMetal && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                      {asset.quantity && <span className="font-medium">{asset.quantity}</span>}
+                      <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                        Share: {asset.shareRatio ?? 100}%
+                      </span>
+                    </div>
                   )}
 
                   <p className="tabular-nums mt-2 text-lg font-extrabold text-slate-900">
                     {formatCurrency(asset.value, asset.currency)}
                   </p>
 
-                  {/* Purchase Price & Date */}
+                  {/* Purchase Price & Invested Date */}
                   {(asset.purchasePrice || asset.purchaseDate) && (
                     <p className="tabular-nums mt-1 text-[11px] text-slate-500">
                       {asset.purchasePrice
-                        ? `Bought ${formatCurrency(asset.purchasePrice, asset.currency)}`
-                        : ''}
+                        ? `Invested ${formatCurrency(asset.purchasePrice, asset.currency)}`
+                        : 'Invested'}
                       {asset.purchaseDate ? ` on ${asset.purchaseDate}` : ''}
                       {capitalGain !== null && (
                         <span
@@ -873,6 +934,65 @@ export function InvestmentSection({
                         </span>
                       )}
                     </p>
+                  )}
+
+                  {/* Dividend Due Date + Booked / Profit Booked Interactive Toggles (#9) */}
+                  {!isMetal && (
+                    <div className="mt-2.5 space-y-1.5 rounded-xl border border-slate-200/80 bg-white p-2.5 text-[11px]">
+                      {asset.dividendDueDate && divInfo && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
+                            <CalendarClock className="h-3.5 w-3.5 text-indigo-600" />
+                            Dividend: {asset.dividendDueDate}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              divInfo.urgency === 'overdue'
+                                ? 'bg-rose-100 text-rose-700'
+                                : divInfo.urgency === 'today' || divInfo.urgency === 'soon'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-indigo-50 text-indigo-700'
+                            }`}
+                          >
+                            {divInfo.label}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onUpdateAsset(asset.id, {
+                              dividendBooked: !asset.dividendBooked,
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                            asset.dividendBooked
+                              ? 'bg-emerald-600 text-white'
+                              : 'border border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                          }`}
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          {asset.dividendBooked ? 'Dividend Booked' : 'Dividend Pending'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onUpdateAsset(asset.id, {
+                              profitBooked: !asset.profitBooked,
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                            asset.profitBooked
+                              ? 'bg-indigo-600 text-white'
+                              : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          {asset.profitBooked ? 'Profit Booked' : 'Profit Pending'}
+                        </button>
+                      </div>
+                    </div>
                   )}
 
                   {/* Hotel / Business Monthly Revenue, Expense & Profit Share Breakdown */}

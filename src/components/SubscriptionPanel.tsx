@@ -569,7 +569,7 @@ export function SubscriptionPanel({
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-slate-900">Workspace Data &amp; App Version</h3>
                 <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
-                  Clear Pocket v2.2
+                  Clear Pocket v2.3
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">

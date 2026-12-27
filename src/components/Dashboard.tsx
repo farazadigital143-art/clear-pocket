@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowDownRight,
   ArrowUpRight,
+  Bell,
   Bot,
   Briefcase,
   CalendarClock,
@@ -11,6 +12,7 @@ import {
   Clock,
   Coins,
   CreditCard,
+  FileSpreadsheet,
   Globe2,
   Pencil,
   Plus,
@@ -30,6 +32,7 @@ import {
 import {
   PAYMENT_SOURCES,
   formatCurrency,
+  getCurrentYearMonth,
   getCurrencyMeta,
   getDaysUntilDueDay,
   getDeadlineInfo,
@@ -54,6 +57,7 @@ import {
 } from '../lib/ledger';
 import { InvestmentSection } from './InvestmentSection';
 import { SubscriptionPanel } from './SubscriptionPanel';
+import { FinancialStatements } from './FinancialStatements';
 import {
   AdminPanel,
   BankAccountsPanel,
@@ -72,6 +76,7 @@ export type NavView =
   | 'bills'
   | 'payables'
   | 'goals'
+  | 'statements'
   | 'subscription'
   | 'admin'
   | 'nora';
@@ -110,6 +115,8 @@ interface DashboardProps {
   expenseCategories: string[];
   incomeCategories: string[];
   assetCategories: string[];
+  bankAccountTypes: string[];
+  billTypes: string[];
   selectedCategory: string | null;
   selectedPaymentSource: PaymentSource | null;
   currentProfile: UserProfileRecord | null;
@@ -142,27 +149,37 @@ interface DashboardProps {
   ) => Promise<void>;
   onDeleteCategory: (kind: 'expense' | 'income' | 'asset', name: string) => Promise<void>;
   onAddIncomeCategory: (name: string) => Promise<void>;
+  onAddIncomeSubCategory: (name: string) => Promise<void>;
   onAddIncomeSource: (data: {
     name: string;
     incomeType: string;
+    subCategory?: string;
     amount: number;
     currency: Currency;
     depositAccountType?: PaymentSource;
     depositAccountId?: string;
     depositAccountName?: string;
+    expectedDay?: number;
+    reminderEnabled?: boolean;
+    lastReceivedMonth?: string;
   }) => Promise<void>;
   onUpdateIncomeSource: (
     id: string,
     updates: {
       name: string;
       incomeType: string;
+      subCategory?: string;
       amount: number;
       currency: Currency;
       depositAccountType?: PaymentSource;
       depositAccountId?: string;
       depositAccountName?: string;
+      expectedDay?: number;
+      reminderEnabled?: boolean;
+      lastReceivedMonth?: string;
     }
   ) => Promise<void>;
+  onMarkIncomeReceived: (inc: IncomeSourceRecord, received: boolean) => Promise<void>;
   onDeleteIncomeSource: (id: string) => Promise<void>;
   onAddAssetCategory: (name: string) => Promise<void>;
   onAddAssetSubCategory: (name: string) => Promise<void>;
@@ -179,6 +196,9 @@ interface DashboardProps {
     monthlyRevenue: number;
     monthlyExpense: number;
     shareRatio: number;
+    dividendDueDate?: string;
+    dividendBooked?: boolean;
+    profitBooked?: boolean;
     currency: Currency;
     note: string;
   }) => Promise<void>;
@@ -187,6 +207,7 @@ interface DashboardProps {
     updates: Partial<Omit<AssetHoldingRecord, 'id' | 'ownerId' | 'createdAtMs'>>
   ) => Promise<void>;
   onDeleteAsset: (id: string) => Promise<void>;
+  onAddBankAccountType: (name: string) => Promise<void>;
   onAddBank: (data: {
     bankName: string;
     accountType: BankAccountType;
@@ -225,6 +246,7 @@ interface DashboardProps {
     card: CardSummary,
     payment: { paymentSource: PaymentSource; accountId?: string; accountName?: string }
   ) => Promise<void>;
+  onAddBillType: (name: string) => Promise<void>;
   onAddBill: (data: {
     name: string;
     billType: string;
@@ -329,6 +351,8 @@ export function Dashboard({
   expenseCategories,
   incomeCategories,
   assetCategories,
+  bankAccountTypes,
+  billTypes,
   selectedCategory,
   selectedPaymentSource,
   currentProfile,
@@ -344,6 +368,7 @@ export function Dashboard({
   onToggleUserStatus,
   onSelectCategory,
   onSelectPaymentSource,
+  onNavigateView,
   onOpenAddModal,
   onDeleteTransaction,
   onUpdateBudgets,
@@ -351,14 +376,17 @@ export function Dashboard({
   onRenameCategory,
   onDeleteCategory,
   onAddIncomeCategory,
+  onAddIncomeSubCategory,
   onAddIncomeSource,
   onUpdateIncomeSource,
+  onMarkIncomeReceived,
   onDeleteIncomeSource,
   onAddAssetCategory,
   onAddAssetSubCategory,
   onAddAsset,
   onUpdateAsset,
   onDeleteAsset,
+  onAddBankAccountType,
   onAddBank,
   onUpdateBank,
   onDeleteBank,
@@ -366,6 +394,7 @@ export function Dashboard({
   onUpdateCard,
   onDeleteCard,
   onPayCardBalance,
+  onAddBillType,
   onAddBill,
   onUpdateBill,
   onRecordBillPaid,
@@ -386,7 +415,8 @@ export function Dashboard({
   const [noraCommand, setNoraCommand] = useState('');
   const [pieMode, setPieMode] = useState<'expense' | 'income'>('expense');
 
-  // Inline Budget Editor state (#6)
+  // Functional Modals for Dashboard "Manage →" (Income) & "Set Budgets" (#1)
+  const [showIncomeModal, setShowIncomeModal] = useState(false);
   const [showBudgetEditor, setShowBudgetEditor] = useState(false);
   const [budgetDrafts, setBudgetDrafts] = useState<Record<string, string>>({});
   const [newBudgetCat, setNewBudgetCat] = useState('');
@@ -401,7 +431,6 @@ export function Dashboard({
   >(null);
   const [confirmMode, setConfirmMode] = useState<PaymentSource>('Bank');
   const [confirmAccountId, setConfirmAccountId] = useState('');
-  const [receivedIncomeIds, setReceivedIncomeIds] = useState<Record<string, boolean>>({});
 
   // Per-Currency Goals form & progress editor state (#18)
   const [showGoalForm, setShowGoalForm] = useState(false);
@@ -414,6 +443,7 @@ export function Dashboard({
   const [savingGoal, setSavingGoal] = useState(false);
 
   const currency = settings.currency;
+  const currentYM = getCurrentYearMonth();
   const mc = summary.multiCurrency;
   const vf = settings.visibleFeatures;
   getCurrencyMeta(currency, settings.currencyRates);
@@ -581,6 +611,26 @@ export function Dashboard({
   const openReceivablesList = debts.filter((d) => d.status === 'open' && d.kind === 'receivable');
   const dueCardsList = allCardSummaries.filter((cs) => cs.totalUsed > 0);
   const activeBillsList = bills.filter((b) => b.active);
+
+  // Multi-currency Spend by Payment Mode line items when All currencies is active (#10)
+  const multiCurrencyPaymentModes = useMemo(() => {
+    const allCodes = Array.from(
+      new Set([...enabledCurrencies, ...transactions.map((t) => t.currency)])
+    );
+    return PAYMENT_SOURCES.map((source) => {
+      const matching = transactions.filter((t) => (t.paymentSource || 'Bank') === source);
+      const byCurrency = allCodes.map((code) => {
+        const curTxs = matching.filter((t) => t.currency === code);
+        const spent = Math.round(curTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0) * 100) / 100;
+        return { code, spent, count: curTxs.length };
+      });
+      return {
+        source,
+        totalCount: matching.length,
+        byCurrency,
+      };
+    });
+  }, [enabledCurrencies, transactions]);
 
   function openBudgetEditor() {
     const drafts: Record<string, string> = {};
@@ -1142,6 +1192,22 @@ export function Dashboard({
     );
   }
 
+  if (activeView === 'statements') {
+    return (
+      <FinancialStatements
+        currency={currency}
+        enabledCurrencies={enabledCurrencies}
+        privacyMasked={privacyMasked}
+        transactions={transactions}
+        incomes={incomes}
+        assets={assets}
+        debts={debts}
+        allBankSummaries={allBankSummaries}
+        allCardSummaries={allCardSummaries}
+      />
+    );
+  }
+
   /* ==================== CASHFLOW VIEW WITH SINGLE-LINE MULTI-CURRENCY STRIP (#9) ==================== */
   if (activeView === 'expenses' || activeView === 'income') {
     return (
@@ -1213,6 +1279,8 @@ export function Dashboard({
           showAllCurrencies={showAllCurrencies}
           incomes={incomes}
           incomeCategories={incomeCategories}
+          customSubCategories={settings.customIncomeSubCategories || []}
+          bankAccountTypes={bankAccountTypes}
           bankSummaries={allBankSummaries}
           multiCurrency={mc}
           canHide={false}
@@ -1220,9 +1288,11 @@ export function Dashboard({
           onAddCategory={onAddIncomeCategory}
           onRenameCategory={(oldN, newN) => onRenameCategory('income', oldN, newN)}
           onDeleteCategory={(name) => onDeleteCategory('income', name)}
+          onAddSubCategory={onAddIncomeSubCategory}
           onQuickAddBank={onAddBank}
           onAddIncome={onAddIncomeSource}
           onUpdateIncome={onUpdateIncomeSource}
+          onMarkIncomeReceived={onMarkIncomeReceived}
           onDeleteIncome={onDeleteIncomeSource}
         />
         {recentActivityCard}
@@ -1237,7 +1307,10 @@ export function Dashboard({
           <BankAccountsPanel
             currency={currency}
             enabledCurrencies={enabledCurrencies}
-            bankSummaries={summary.bankSummaries}
+            showAllCurrencies={showAllCurrencies}
+            accountTypes={bankAccountTypes}
+            bankSummaries={showAllCurrencies ? allBankSummaries : summary.bankSummaries}
+            onAddAccountType={onAddBankAccountType}
             onAddBank={onAddBank}
             onUpdateBank={onUpdateBank}
             onDeleteBank={onDeleteBank}
@@ -1245,43 +1318,110 @@ export function Dashboard({
           <CreditCardsPanel
             currency={currency}
             enabledCurrencies={enabledCurrencies}
-            cardSummaries={summary.cardSummaries}
+            showAllCurrencies={showAllCurrencies}
+            cardSummaries={showAllCurrencies ? allCardSummaries : summary.cardSummaries}
             onAddCard={onAddCard}
             onUpdateCard={onUpdateCard}
             onDeleteCard={onDeleteCard}
           />
         </div>
         <section className="cp-surface rounded-2xl p-5">
-          <h3 className="font-display text-sm font-bold text-slate-900">
-            Spend by Payment Mode ({currency})
-          </h3>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {summary.paymentSources.map((ps) => {
-              const active = selectedPaymentSource === ps.source;
-              const pct =
-                summary.totalSpent > 0 ? Math.round((ps.spent / summary.totalSpent) * 100) : 0;
-              return (
-                <button
-                  key={ps.source}
-                  type="button"
-                  onClick={() => onSelectPaymentSource(active ? null : ps.source)}
-                  className={`rounded-xl border p-3 text-left transition ${
-                    active
-                      ? 'border-indigo-500 bg-indigo-50/70'
-                      : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
-                  }`}
-                >
-                  <p className="text-[11px] font-medium text-slate-500">{ps.source}</p>
-                  <p className="tabular-nums mt-1 text-sm font-bold text-slate-900">
-                    {fmt(ps.spent)}
-                  </p>
-                  <p className="tabular-nums text-[10px] text-slate-400">
-                    {pct}% of spend
-                  </p>
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-bold text-slate-900">
+                Spend by Payment Mode ({showAllCurrencies ? 'All Currencies' : currency})
+              </h3>
+              <p className="text-xs text-slate-500">
+                {showAllCurrencies
+                  ? 'Line-item breakdown across every enabled currency — click a mode to filter transactions'
+                  : 'Click a payment mode to filter your transactions'}
+              </p>
+            </div>
+            {selectedPaymentSource && (
+              <button
+                type="button"
+                onClick={() => onSelectPaymentSource(null)}
+                className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200"
+              >
+                Clear Filter ({selectedPaymentSource})
+              </button>
+            )}
           </div>
+
+          {showAllCurrencies ? (
+            <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-white">
+              {multiCurrencyPaymentModes.map((row) => {
+                const active = selectedPaymentSource === row.source;
+                const nonZero = row.byCurrency.filter((c) => c.spent > 0);
+                const displayRows = nonZero.length > 0 ? nonZero : row.byCurrency;
+                return (
+                  <button
+                    key={row.source}
+                    type="button"
+                    onClick={() => onSelectPaymentSource(active ? null : row.source)}
+                    className={`flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-left transition first:rounded-t-xl last:rounded-b-xl ${
+                      active ? 'bg-indigo-50/80' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-2 w-2 rounded-full ${
+                          row.totalCount > 0 ? 'bg-indigo-600' : 'bg-slate-300'
+                        }`}
+                      />
+                      <span className="text-xs font-bold text-slate-900">{row.source}</span>
+                      <span className="tabular-nums rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                        {row.totalCount} tx
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {displayRows.map((c) => (
+                        <span
+                          key={c.code}
+                          className={`tabular-nums inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                            c.spent > 0
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-100 text-slate-400'
+                          }`}
+                        >
+                          <span className="text-[10px] font-semibold opacity-75">{c.code}</span>
+                          <span>{fmt(c.spent, c.code)}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {summary.paymentSources.map((ps) => {
+                const active = selectedPaymentSource === ps.source;
+                const pct =
+                  summary.totalSpent > 0 ? Math.round((ps.spent / summary.totalSpent) * 100) : 0;
+                return (
+                  <button
+                    key={ps.source}
+                    type="button"
+                    onClick={() => onSelectPaymentSource(active ? null : ps.source)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      active
+                        ? 'border-indigo-500 bg-indigo-50/70'
+                        : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
+                    }`}
+                  >
+                    <p className="text-[11px] font-medium text-slate-500">{ps.source}</p>
+                    <p className="tabular-nums mt-1 text-sm font-bold text-slate-900">
+                      {fmt(ps.spent)}
+                    </p>
+                    <p className="tabular-nums text-[10px] text-slate-400">
+                      {pct}% of spend
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
     );
@@ -1292,6 +1432,7 @@ export function Dashboard({
       <PayablesReceivablesPanel
         currency={currency}
         enabledCurrencies={enabledCurrencies}
+        showAllCurrencies={showAllCurrencies}
         debts={debts}
         bankSummaries={allBankSummaries}
         cardSummaries={allCardSummaries}
@@ -1311,9 +1452,12 @@ export function Dashboard({
       <BillsPanel
         currency={currency}
         enabledCurrencies={enabledCurrencies}
+        showAllCurrencies={showAllCurrencies}
+        billTypes={billTypes}
         bills={bills}
         bankSummaries={allBankSummaries}
         cardSummaries={allCardSummaries}
+        onAddBillType={onAddBillType}
         onAddBill={onAddBill}
         onUpdateBill={onUpdateBill}
         onRecordBillPaid={onRecordBillPaid}
@@ -1361,7 +1505,9 @@ export function Dashboard({
     {
       id: 'accounts',
       label: 'Accounts & Cards',
-      count: summary.bankSummaries.length + summary.cardSummaries.length,
+      count: showAllCurrencies
+        ? allBankSummaries.length + allCardSummaries.length
+        : summary.bankSummaries.length + summary.cardSummaries.length,
       icon: CreditCard,
     },
     {
@@ -1393,14 +1539,24 @@ export function Dashboard({
             Showing live multi-currency totals across{' '}
             <span className="font-bold text-slate-800">{enabledCurrencies.join(', ')}</span>
           </p>
-          <button
-            type="button"
-            onClick={onOpenAddCurrency}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 shadow-2xs hover:border-indigo-300 hover:bg-indigo-50/50"
-          >
-            <Globe2 className="h-3 w-3" />
-            Add / Remove Currencies
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateView('statements')}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
+            >
+              <FileSpreadsheet className="h-3 w-3 text-indigo-600" />
+              Balance Sheet &amp; P&amp;L →
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAddCurrency}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 shadow-2xs hover:border-indigo-300 hover:bg-indigo-50/50"
+            >
+              <Globe2 className="h-3 w-3" />
+              Add / Remove Currencies
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
@@ -1440,8 +1596,8 @@ export function Dashboard({
               </span>
               <button
                 type="button"
-                onClick={() => setOverviewTab('income')}
-                className="text-[10px] font-semibold text-emerald-700 hover:underline"
+                onClick={() => setShowIncomeModal(true)}
+                className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 transition hover:bg-emerald-100"
               >
                 Manage →
               </button>
@@ -1472,7 +1628,7 @@ export function Dashboard({
               <button
                 type="button"
                 onClick={openBudgetEditor}
-                className="text-[10px] font-semibold text-indigo-600 hover:underline"
+                className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 transition hover:bg-indigo-100"
               >
                 Set Budgets
               </button>
@@ -1611,71 +1767,14 @@ export function Dashboard({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => (showBudgetEditor ? setShowBudgetEditor(false) : openBudgetEditor())}
+                  onClick={openBudgetEditor}
                   className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
                 >
                   <SlidersHorizontal className="h-3 w-3" />
-                  {showBudgetEditor ? 'Close Budgets' : 'Set Budgets'}
+                  Set Budgets
                 </button>
               </div>
             </div>
-
-            {/* Inline Budget Setter & Custom Category Creator (#6) */}
-            {showBudgetEditor && (
-              <form
-                onSubmit={handleSaveBudgets}
-                className="mt-3 space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5"
-              >
-                <p className="text-[11px] font-bold text-indigo-900">
-                  Edit Monthly Expense Budgets ({currency})
-                </p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {expenseCategories.map((cat) => (
-                    <div key={cat}>
-                      <label className="mb-0.5 block truncate text-[10px] font-semibold text-slate-600">
-                        {cat}
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={budgetDrafts[cat] ?? String(settings.budgets[cat] ?? 0)}
-                        onChange={(e) =>
-                          setBudgetDrafts((prev) => ({ ...prev, [cat]: e.target.value }))
-                        }
-                        className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900"
-                      />
-                    </div>
-                  ))}
-                </div>
-                <div className="grid grid-cols-1 gap-2 border-t border-indigo-200/70 pt-2.5 sm:grid-cols-12">
-                  <input
-                    type="text"
-                    value={newBudgetCat}
-                    onChange={(e) => setNewBudgetCat(e.target.value)}
-                    maxLength={40}
-                    placeholder="+ New custom expense category"
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-6"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={newBudgetAmt}
-                    onChange={(e) => setNewBudgetAmt(e.target.value)}
-                    placeholder={`Budget (${currency})`}
-                    className="tabular-nums rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-3"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingBudgets}
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 sm:col-span-3"
-                  >
-                    {savingBudgets ? 'Saving...' : 'Save Budgets'}
-                  </button>
-                </div>
-              </form>
-            )}
 
             <div className="mt-5 flex gap-3">
               <div className="tabular-nums flex h-44 flex-col justify-between text-right text-[10px] font-medium text-slate-400">
@@ -2179,8 +2278,10 @@ export function Dashboard({
                   );
                 })}
 
-                {incomes.slice(0, 5).map((inc) => {
-                  const isMarked = Boolean(receivedIncomeIds[inc.id]);
+                {incomes.slice(0, 6).map((inc) => {
+                  const isMarked = inc.lastReceivedMonth === currentYM;
+                  const dueDay = inc.expectedDay || 1;
+                  const showReminder = inc.reminderEnabled !== false && !isMarked;
                   return (
                     <div
                       key={`inc-${inc.id}`}
@@ -2192,14 +2293,26 @@ export function Dashboard({
                           <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
                             {inc.incomeType}
                           </span>
+                          {inc.subCategory && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                              {inc.subCategory}
+                            </span>
+                          )}
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                               isMarked
                                 ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-amber-100 text-amber-900'
+                                : showReminder
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {isMarked ? 'Received' : 'Due / Expected'}
+                            {showReminder && <Bell className="h-2.5 w-2.5" />}
+                            {isMarked
+                              ? `Updated (${currentYM})`
+                              : showReminder
+                              ? `No update yet · Day ${dueDay}`
+                              : `Expected day ${dueDay}`}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500">
@@ -2216,12 +2329,7 @@ export function Dashboard({
                         </span>
                         <button
                           type="button"
-                          onClick={() =>
-                            setReceivedIncomeIds((prev) => ({
-                              ...prev,
-                              [inc.id]: !prev[inc.id],
-                            }))
-                          }
+                          onClick={() => void onMarkIncomeReceived(inc, !isMarked)}
                           className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${
                             isMarked
                               ? 'bg-slate-200 text-slate-700'
@@ -2300,7 +2408,10 @@ export function Dashboard({
             <BankAccountsPanel
               currency={currency}
               enabledCurrencies={enabledCurrencies}
-              bankSummaries={summary.bankSummaries}
+              showAllCurrencies={showAllCurrencies}
+              accountTypes={bankAccountTypes}
+              bankSummaries={showAllCurrencies ? allBankSummaries : summary.bankSummaries}
+              onAddAccountType={onAddBankAccountType}
               onAddBank={onAddBank}
               onUpdateBank={onUpdateBank}
               onDeleteBank={onDeleteBank}
@@ -2308,7 +2419,8 @@ export function Dashboard({
             <CreditCardsPanel
               currency={currency}
               enabledCurrencies={enabledCurrencies}
-              cardSummaries={summary.cardSummaries}
+              showAllCurrencies={showAllCurrencies}
+              cardSummaries={showAllCurrencies ? allCardSummaries : summary.cardSummaries}
               onAddCard={onAddCard}
               onUpdateCard={onUpdateCard}
               onDeleteCard={onDeleteCard}
@@ -2320,6 +2432,7 @@ export function Dashboard({
           <PayablesReceivablesPanel
             currency={currency}
             enabledCurrencies={enabledCurrencies}
+            showAllCurrencies={showAllCurrencies}
             debts={debts}
             bankSummaries={allBankSummaries}
             cardSummaries={allCardSummaries}
@@ -2337,9 +2450,12 @@ export function Dashboard({
           <BillsPanel
             currency={currency}
             enabledCurrencies={enabledCurrencies}
+            showAllCurrencies={showAllCurrencies}
+            billTypes={billTypes}
             bills={bills}
             bankSummaries={allBankSummaries}
             cardSummaries={allCardSummaries}
+            onAddBillType={onAddBillType}
             onAddBill={onAddBill}
             onUpdateBill={onUpdateBill}
             onRecordBillPaid={onRecordBillPaid}
@@ -2378,6 +2494,8 @@ export function Dashboard({
               showAllCurrencies={showAllCurrencies}
               incomes={incomes}
               incomeCategories={incomeCategories}
+              customSubCategories={settings.customIncomeSubCategories || []}
+              bankAccountTypes={bankAccountTypes}
               bankSummaries={allBankSummaries}
               multiCurrency={mc}
               canHide={false}
@@ -2385,9 +2503,11 @@ export function Dashboard({
               onAddCategory={onAddIncomeCategory}
               onRenameCategory={(oldN, newN) => onRenameCategory('income', oldN, newN)}
               onDeleteCategory={(name) => onDeleteCategory('income', name)}
+              onAddSubCategory={onAddIncomeSubCategory}
               onQuickAddBank={onAddBank}
               onAddIncome={onAddIncomeSource}
               onUpdateIncome={onUpdateIncomeSource}
+              onMarkIncomeReceived={onMarkIncomeReceived}
               onDeleteIncome={onDeleteIncomeSource}
             />
 
@@ -2430,6 +2550,158 @@ export function Dashboard({
           </div>
         )}
       </section>
+
+      {/* ==================== MODAL 1: SET MONTHLY EXPENSE BUDGETS (#1) ==================== */}
+      {showBudgetEditor && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs"
+          onClick={() => setShowBudgetEditor(false)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl ring-1 ring-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-slate-950">
+                  Set Monthly Expense Budgets ({currency})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Set a monthly cap per expense category or create a new custom expense category.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBudgetEditor(false)}
+                aria-label="Close budget editor"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveBudgets} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+                {expenseCategories.map((cat) => (
+                  <div key={cat} className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
+                    <label className="mb-1 block truncate text-[11px] font-bold text-slate-700">
+                      {cat}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={budgetDrafts[cat] ?? String(settings.budgets[cat] ?? 0)}
+                      onChange={(e) =>
+                        setBudgetDrafts((prev) => ({ ...prev, [cat]: e.target.value }))
+                      }
+                      className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5">
+                <p className="mb-2 text-[11px] font-bold text-indigo-950">
+                  + Add New Custom Expense Category &amp; Budget (optional)
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                  <input
+                    type="text"
+                    value={newBudgetCat}
+                    onChange={(e) => setNewBudgetCat(e.target.value)}
+                    maxLength={40}
+                    placeholder="e.g. School Fees, Pet Care, Business Travel"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 sm:col-span-7"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={newBudgetAmt}
+                    onChange={(e) => setNewBudgetAmt(e.target.value)}
+                    placeholder={`Monthly limit (${currency})`}
+                    className="tabular-nums rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 sm:col-span-5"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowBudgetEditor(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBudgets}
+                  className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {savingBudgets ? 'Saving...' : 'Save Budgets'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL 2: MANAGE MONTHLY INCOME & REMINDERS (#1, #8) ==================== */}
+      {showIncomeModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs"
+          onClick={() => setShowIncomeModal(false)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-slate-50 p-4 shadow-2xl ring-1 ring-slate-200 sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-slate-950">
+                  Manage Monthly Income, Business Profits &amp; Payout Reminders
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Track Salary, Interest, Business A/B profits, Hotel dividends, and get monthly update reminders.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowIncomeModal(false)}
+                aria-label="Close income manager"
+                className="rounded-lg bg-white p-1.5 text-slate-500 shadow-2xs ring-1 ring-slate-200 hover:text-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <IncomeSourcesPanel
+              currency={currency}
+              enabledCurrencies={enabledCurrencies}
+              showAllCurrencies={showAllCurrencies}
+              incomes={incomes}
+              incomeCategories={incomeCategories}
+              customSubCategories={settings.customIncomeSubCategories || []}
+              bankAccountTypes={bankAccountTypes}
+              bankSummaries={allBankSummaries}
+              multiCurrency={mc}
+              canHide={false}
+              defaultOpenForm
+              onHide={() => onToggleFeature('incomeSources')}
+              onAddCategory={onAddIncomeCategory}
+              onRenameCategory={(oldN, newN) => onRenameCategory('income', oldN, newN)}
+              onDeleteCategory={(name) => onDeleteCategory('income', name)}
+              onAddSubCategory={onAddIncomeSubCategory}
+              onQuickAddBank={onAddBank}
+              onAddIncome={onAddIncomeSource}
+              onUpdateIncome={onUpdateIncomeSource}
+              onMarkIncomeReceived={onMarkIncomeReceived}
+              onDeleteIncome={onDeleteIncomeSource}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

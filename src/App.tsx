@@ -25,6 +25,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   LayoutDashboard,
   LogOut,
   PanelLeftClose,
@@ -51,6 +52,8 @@ import {
 } from './firebase';
 import {
   ADMIN_EMAIL,
+  BANK_ACCOUNT_TYPES,
+  BILL_TYPES,
   computeLedgerSummary,
   DEFAULT_ASSET_CATEGORIES,
   DEFAULT_EXPENSE_CATEGORIES,
@@ -58,6 +61,7 @@ import {
   DEFAULT_VISIBLE_FEATURES,
   detectRegionCurrency,
   formatCurrency,
+  getCurrentYearMonth,
   getDeadlineInfo,
   getDefaultSettingsForCurrency,
   getTodayIso,
@@ -416,6 +420,7 @@ export default function App() {
                   ownerId: String(data.ownerId || currentUser.uid),
                   name: String(data.name || 'Income'),
                   incomeType: String(data.incomeType || 'Salary'),
+                  subCategory: data.subCategory ? String(data.subCategory) : undefined,
                   amount: Number(data.amount || 0),
                   currency: normalizeCurrencyCode(data.currency, 'AED'),
                   depositAccountType: data.depositAccountType
@@ -424,6 +429,15 @@ export default function App() {
                   depositAccountId: data.depositAccountId ? String(data.depositAccountId) : undefined,
                   depositAccountName: data.depositAccountName
                     ? String(data.depositAccountName)
+                    : undefined,
+                  expectedDay:
+                    data.expectedDay !== undefined && Number.isFinite(Number(data.expectedDay))
+                      ? Math.round(Math.min(31, Math.max(1, Number(data.expectedDay))))
+                      : undefined,
+                  reminderEnabled:
+                    data.reminderEnabled !== undefined ? Boolean(data.reminderEnabled) : undefined,
+                  lastReceivedMonth: data.lastReceivedMonth
+                    ? String(data.lastReceivedMonth)
                     : undefined,
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
                 };
@@ -457,6 +471,9 @@ export default function App() {
                   monthlyRevenue: data.monthlyRevenue !== undefined ? Number(data.monthlyRevenue) : undefined,
                   monthlyExpense: data.monthlyExpense !== undefined ? Number(data.monthlyExpense) : undefined,
                   shareRatio: data.shareRatio !== undefined ? Number(data.shareRatio) : 100,
+                  dividendDueDate: data.dividendDueDate ? String(data.dividendDueDate) : undefined,
+                  dividendBooked: Boolean(data.dividendBooked),
+                  profitBooked: Boolean(data.profitBooked),
                   currency: normalizeCurrencyCode(data.currency, 'AED'),
                   note: String(data.note || ''),
                   createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
@@ -629,11 +646,20 @@ export default function App() {
                 customIncomeCategories: Array.isArray(data.customIncomeCategories)
                   ? data.customIncomeCategories.map(String)
                   : [],
+                customIncomeSubCategories: Array.isArray(data.customIncomeSubCategories)
+                  ? data.customIncomeSubCategories.map(String)
+                  : [],
                 customAssetCategories: Array.isArray(data.customAssetCategories)
                   ? data.customAssetCategories.map(String)
                   : [],
                 customAssetSubCategories: Array.isArray(data.customAssetSubCategories)
                   ? data.customAssetSubCategories.map(String)
+                  : [],
+                customBankAccountTypes: Array.isArray(data.customBankAccountTypes)
+                  ? data.customBankAccountTypes.map(String)
+                  : [],
+                customBillTypes: Array.isArray(data.customBillTypes)
+                  ? data.customBillTypes.map(String)
                   : [],
                 customCurrencies: parsedCustomCurrencies,
                 currencyRates: rawRates,
@@ -738,6 +764,18 @@ export default function App() {
         ? Array.from(new Set(settings.customAssetCategories))
         : [...DEFAULT_ASSET_CATEGORIES],
     [settings.customAssetCategories]
+  );
+  const bankAccountTypes = useMemo(
+    () =>
+      Array.from(
+        new Set([...BANK_ACCOUNT_TYPES, ...(settings.customBankAccountTypes || [])])
+      ).slice(0, 30),
+    [settings.customBankAccountTypes]
+  );
+  const billTypes = useMemo(
+    () =>
+      Array.from(new Set([...BILL_TYPES, ...(settings.customBillTypes || [])])).slice(0, 30),
+    [settings.customBillTypes]
   );
 
   const enabledCurrencies = useMemo(() => {
@@ -923,8 +961,11 @@ export default function App() {
           visibleFeatures: next.visibleFeatures,
           customExpenseCategories: (next.customExpenseCategories || []).slice(0, 30),
           customIncomeCategories: (next.customIncomeCategories || []).slice(0, 30),
+          customIncomeSubCategories: (next.customIncomeSubCategories || []).slice(0, 40),
           customAssetCategories: (next.customAssetCategories || []).slice(0, 30),
           customAssetSubCategories: (next.customAssetSubCategories || []).slice(0, 40),
+          customBankAccountTypes: (next.customBankAccountTypes || []).slice(0, 30),
+          customBillTypes: (next.customBillTypes || []).slice(0, 30),
           customCurrencies: cleanedCurrencies,
           currencyRates: cleanedRates,
           updatedAt: serverTimestamp(),
@@ -1206,6 +1247,57 @@ export default function App() {
     showToast(`Added investment subcategory "${cleaned}"`);
   }
 
+  async function handleAddIncomeSubCategory(subName: string) {
+    const cleaned = subName.trim().slice(0, 40);
+    if (!cleaned) return;
+    const current = settings.customIncomeSubCategories || [];
+    if (current.some((s) => s.toLowerCase() === cleaned.toLowerCase())) return;
+    const nextSettings: UserSettings = {
+      ...settings,
+      customIncomeSubCategories: [...current, cleaned].slice(0, 40),
+    };
+    setSettings(nextSettings);
+    const activeUser = await ensureSignedIn();
+    if (activeUser) {
+      await persistSettings(activeUser, nextSettings);
+    }
+    showToast(`Added income subcategory "${cleaned}"`);
+  }
+
+  async function handleAddBankAccountType(typeName: string) {
+    const cleaned = typeName.trim().slice(0, 40);
+    if (!cleaned) return;
+    if (bankAccountTypes.some((t) => t.toLowerCase() === cleaned.toLowerCase())) return;
+    const current = settings.customBankAccountTypes || [];
+    const nextSettings: UserSettings = {
+      ...settings,
+      customBankAccountTypes: [...current, cleaned].slice(0, 30),
+    };
+    setSettings(nextSettings);
+    const activeUser = await ensureSignedIn();
+    if (activeUser) {
+      await persistSettings(activeUser, nextSettings);
+    }
+    showToast(`Added account type "${cleaned}"`);
+  }
+
+  async function handleAddBillType(typeName: string) {
+    const cleaned = typeName.trim().slice(0, 40);
+    if (!cleaned) return;
+    if (billTypes.some((t) => t.toLowerCase() === cleaned.toLowerCase())) return;
+    const current = settings.customBillTypes || [];
+    const nextSettings: UserSettings = {
+      ...settings,
+      customBillTypes: [...current, cleaned].slice(0, 30),
+    };
+    setSettings(nextSettings);
+    const activeUser = await ensureSignedIn();
+    if (activeUser) {
+      await persistSettings(activeUser, nextSettings);
+    }
+    showToast(`Added bill type "${cleaned}"`);
+  }
+
   async function handleAddExpense(data: {
     merchant: string;
     amount: number;
@@ -1264,11 +1356,15 @@ export default function App() {
   async function handleAddIncomeSource(data: {
     name: string;
     incomeType: string;
+    subCategory?: string;
     amount: number;
     currency: Currency;
     depositAccountType?: PaymentSource;
     depositAccountId?: string;
     depositAccountName?: string;
+    expectedDay?: number;
+    reminderEnabled?: boolean;
+    lastReceivedMonth?: string;
   }) {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
@@ -1277,8 +1373,12 @@ export default function App() {
         ownerId: activeUser.uid,
         name: data.name.trim().slice(0, 80),
         incomeType: data.incomeType.trim().slice(0, 40),
+        subCategory: (data.subCategory || '').trim().slice(0, 40),
         amount: Math.round(data.amount * 100) / 100,
         currency: data.currency,
+        expectedDay: Math.round(Math.min(31, Math.max(1, Number(data.expectedDay || 1)))),
+        reminderEnabled: data.reminderEnabled !== false,
+        lastReceivedMonth: data.lastReceivedMonth || '',
         createdAt: serverTimestamp(),
       };
       if (data.depositAccountType) {
@@ -1302,11 +1402,15 @@ export default function App() {
     updates: {
       name: string;
       incomeType: string;
+      subCategory?: string;
       amount: number;
       currency: Currency;
       depositAccountType?: PaymentSource;
       depositAccountId?: string;
       depositAccountName?: string;
+      expectedDay?: number;
+      reminderEnabled?: boolean;
+      lastReceivedMonth?: string;
     }
   ) {
     const activeUser = await ensureSignedIn();
@@ -1315,9 +1419,15 @@ export default function App() {
       const payload: Record<string, unknown> = {
         name: updates.name.trim().slice(0, 80),
         incomeType: updates.incomeType.trim().slice(0, 40),
+        subCategory: (updates.subCategory || '').trim().slice(0, 40),
         amount: Math.round(updates.amount * 100) / 100,
         currency: updates.currency,
+        expectedDay: Math.round(Math.min(31, Math.max(1, Number(updates.expectedDay || 1)))),
+        reminderEnabled: updates.reminderEnabled !== false,
       };
+      if (updates.lastReceivedMonth !== undefined) {
+        payload.lastReceivedMonth = updates.lastReceivedMonth;
+      }
       if (updates.depositAccountType) {
         payload.depositAccountType = updates.depositAccountType;
         payload.depositAccountId = (updates.depositAccountId || '').slice(0, 128);
@@ -1327,6 +1437,24 @@ export default function App() {
       showToast(`Updated ${updates.name}`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `incomes/${id}`);
+    }
+  }
+
+  async function handleMarkIncomeReceived(inc: IncomeSourceRecord, received: boolean) {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    const ym = getCurrentYearMonth();
+    try {
+      await updateDoc(doc(db, 'incomes', inc.id), {
+        lastReceivedMonth: received ? ym : '',
+      });
+      showToast(
+        received
+          ? `Marked ${inc.name} received for ${ym}`
+          : `Reset monthly update for ${inc.name}`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `incomes/${inc.id}`);
     }
   }
 
@@ -1356,6 +1484,9 @@ export default function App() {
     monthlyRevenue: number;
     monthlyExpense: number;
     shareRatio: number;
+    dividendDueDate?: string;
+    dividendBooked?: boolean;
+    profitBooked?: boolean;
     currency: Currency;
     note: string;
   }) {
@@ -1376,6 +1507,9 @@ export default function App() {
         monthlyRevenue: data.monthlyRevenue,
         monthlyExpense: data.monthlyExpense,
         shareRatio: data.shareRatio,
+        dividendDueDate: (data.dividendDueDate || '').trim(),
+        dividendBooked: Boolean(data.dividendBooked),
+        profitBooked: Boolean(data.profitBooked),
         currency: data.currency,
         note: data.note.trim().slice(0, 200),
         createdAt: serverTimestamp(),
@@ -2243,6 +2377,7 @@ export default function App() {
     { id: 'investments', label: 'Investments', icon: Coins },
     { id: 'bills', label: 'Bills & Subs', icon: CalendarClock },
     { id: 'goals', label: 'Goals', icon: Target },
+    { id: 'statements', label: 'Statements', icon: FileSpreadsheet },
   ];
 
   function openNoraAssistant() {
@@ -2480,7 +2615,7 @@ export default function App() {
           </button>
           {!isRailCollapsed && (
             <p className="px-2.5 pt-1 text-[10px] font-medium text-slate-400">
-              Clear Pocket · v2.2
+              Clear Pocket · v2.3
             </p>
           )}
         </div>
@@ -2790,6 +2925,8 @@ export default function App() {
               expenseCategories={expenseCategories}
               incomeCategories={incomeCategories}
               assetCategories={assetCategories}
+              bankAccountTypes={bankAccountTypes}
+              billTypes={billTypes}
               selectedCategory={selectedCategory}
               selectedPaymentSource={selectedPaymentSource}
               currentProfile={currentProfile}
@@ -2813,14 +2950,17 @@ export default function App() {
               onRenameCategory={handleRenameCategory}
               onDeleteCategory={handleDeleteCategory}
               onAddIncomeCategory={(name) => handleAddCustomCategory('income', name)}
+              onAddIncomeSubCategory={handleAddIncomeSubCategory}
               onAddIncomeSource={handleAddIncomeSource}
               onUpdateIncomeSource={handleUpdateIncomeSource}
+              onMarkIncomeReceived={handleMarkIncomeReceived}
               onDeleteIncomeSource={handleDeleteIncomeSource}
               onAddAssetCategory={(name) => handleAddCustomCategory('asset', name)}
               onAddAssetSubCategory={handleAddAssetSubCategory}
               onAddAsset={handleAddAsset}
               onUpdateAsset={handleUpdateAsset}
               onDeleteAsset={handleDeleteAsset}
+              onAddBankAccountType={handleAddBankAccountType}
               onAddBank={handleAddBank}
               onUpdateBank={handleUpdateBank}
               onDeleteBank={handleDeleteBank}
@@ -2828,6 +2968,7 @@ export default function App() {
               onUpdateCard={handleUpdateCard}
               onDeleteCard={handleDeleteCard}
               onPayCardBalance={handlePayCardBalance}
+              onAddBillType={handleAddBillType}
               onAddBill={handleAddBill}
               onUpdateBill={handleUpdateBill}
               onRecordBillPaid={handleRecordBillPaid}
